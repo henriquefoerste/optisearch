@@ -1,0 +1,94 @@
+# Tier-1 evolutionary search: same MNIST-MLP task as tier1_mnist.yaml, but
+# tuned to preserve diversity longer instead of converging to a single
+# family's hyperparameters by generation 2 (which is what happened with
+# population_size=12/generations=5 -- see experiments/runs/tier1_mnist.jsonl,
+# summarized with `python -m optisearch.report`), and sized to run overnight
+# (~9h) instead of ~30-45 minutes.
+#
+# What changed and why:
+#   - population_size: 32, >= the 27 known-optimizer seeds (adam/lion/adan/
+#     lars/... plus the sgd_momentum nesterov variant), so EVERY family gets
+#     a slot in generation 0 instead of only ~12 of 27 being sampled in.
+#   - generations: 200 (was 5, then 20) -- see the overnight-sizing math
+#     below; more time for structural recombination to actually happen
+#     before elitism locks in a winner.
+#   - tournament_k: 2 (was 3) -- gentler selection pressure; a smaller
+#     tournament size picks the single best less reliably, slowing how fast
+#     one family can take over the population.
+#   - elite_count stays at 2, but that's now ~6% of the population instead
+#     of ~17%, so elitism preserves less of the population verbatim.
+#   - max_genome_depth: 10 (was 4, then 5) -- a lot more structural room for
+#     the random-genome filler slots (population_size - 27 = 5 of them).
+#     Still safely under validate.py's DEFAULT_MAX_DEPTH=12 hard ceiling
+#     (every mutation/crossover offspring is re-validated against that,
+#     regardless of this setting), so deeper trees from mutation-driven
+#     growth over 200 generations still get rejected/retried past depth 12,
+#     not left to grow unbounded.
+#   - RandomCrossover itself was also fixed (see evolution/crossover.py):
+#     it used to silently return a clone of one parent whenever both parents
+#     had identical tree topology (e.g. two cautious-lion descendants that
+#     only differ in a mutated hyperparameter VALUE -- Const nodes reference
+#     a hyperparameter KEY, not a value, so the swap was a no-op). It now
+#     retries a few splice points and falls back to mutation rather than
+#     ever returning an unchanged clone.
+#
+# Overnight sizing math (target: comfortably finish inside ~9h, not run past
+# morning): 32 candidates * 2 seeds = 64 trainings/generation. The previous
+# run observed ~1.5-2.5s/training on an RTX 3060 for this task size (a
+# range, not a point estimate -- actual time varies with tree complexity and
+# machine load). At the SLOW end of that range: 64*2.5s = 160s/generation ->
+# 200 generations = 32000s ~ 8.9h. At the fast end: 64*1.5s = 96s/generation
+# -> 200 generations ~ 5.3h. 200 generations was picked so even the
+# pessimistic bound lands under 9h; the real run will likely land somewhere
+# in between and finish early rather than run over.
+#
+# Practical notes for an unattended overnight run:
+#   - run it under `nohup ... &` or inside `tmux`/`screen`, not a plain
+#     foreground shell -- an SSH disconnect or closed terminal kills a
+#     foreground process.
+#   - progress is checkable anytime without disturbing the run: each
+#     candidate is appended to the telemetry file as soon as it's evaluated
+#     (`wc -l experiments/runs/tier1_mnist_diverse.jsonl`; divide by 32 to
+#     get the current generation).
+#   - it's safe to interrupt at any point -- telemetry already written is
+#     never lost, you just get fewer completed generations to analyze.
+
+task:
+  type: mnist_mlp
+  kwargs:
+    data_dir: ./data
+    subset_size: 6000
+    val_size: 1000
+    batch_size: 128
+    seed: 0
+
+evolution:
+  population_size: 32
+  generations: 200
+  lr: 0.001
+  seeds: [0, 1]
+  epochs: 3
+  max_wall_time_s: 60.0
+  device: cuda
+  tournament_k: 2
+  elite_count: 2
+  crossover_prob: 0.5
+  max_operator_attempts: 5
+  max_genome_depth: 10
+  task_tier: tier1_mnist_diverse
+  rng_seed: 1
+
+operators:
+  mutation: "optisearch.evolution.mutation:RandomMutation"
+  crossover: "optisearch.evolution.crossover:RandomCrossover"
+
+fitness_weights:
+  performance: 1.0
+  time_to_target: 0.1
+  memory: 1.0e-9
+  variance: 0.5
+  complexity: 0.01
+  diverged_penalty: 10.0
+
+telemetry:
+  path: experiments/runs/tier1_mnist_diverse.jsonl

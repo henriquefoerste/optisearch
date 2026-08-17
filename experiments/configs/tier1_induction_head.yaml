@@ -1,0 +1,60 @@
+# Tier-1 evolutionary search: synthetic associative-recall/induction-heads
+# task with a small attention-ONLY transformer (`use_mlp=False` in
+# `induction_head_task`, fitness/tasks.py) -- no download, trivial compute.
+# Unlike MNIST/CIFAR (where nearly any reasonable optimizer converges fine),
+# this task needs real optimization progress before an induction-head-like
+# circuit forms at all: manual testing (Adam vs SGD+momentum, same lr/epoch
+# budget, 2 seeds) landed at val_acc ~0.8-0.95 for Adam vs ~0.03-0.04 for
+# SGD+momentum (near the 1/vocab_size=1/32 random baseline) -- i.e. this is
+# the Tier-1 task most likely to actually separate candidates by
+# optimization quality rather than by "did it avoid diverging".
+#
+# 40 epochs over a 2000-sequence subset took a few seconds per candidate on
+# CPU in manual testing; adjust task.kwargs.num_train or evolution.epochs if
+# wall time on your machine falls outside the ~20-60s/generation range the
+# rest of Tier-1 targets. target_val_loss (see fitness/tasks.py) is in nats;
+# random baseline is ln(32)~=3.47 for the default vocab_size.
+
+task:
+  type: induction_head
+  kwargs:
+    vocab_size: 32
+    seq_len: 16
+    num_train: 2000
+    num_val: 400
+    batch_size: 64
+    d_model: 64
+    n_layers: 2
+    n_heads: 4
+    seed: 0
+
+evolution:
+  population_size: 12
+  generations: 5
+  lr: 0.003
+  seeds: [0, 1]
+  epochs: 40
+  max_wall_time_s: 60.0
+  device: cuda
+  tournament_k: 3
+  elite_count: 2
+  crossover_prob: 0.5
+  max_operator_attempts: 5
+  max_genome_depth: 4
+  task_tier: tier1_induction_head
+  rng_seed: 0
+
+operators:
+  mutation: "optisearch.evolution.mutation:RandomMutation"
+  crossover: "optisearch.evolution.crossover:RandomCrossover"
+
+fitness_weights:
+  performance: 1.0
+  time_to_target: 0.1
+  memory: 1.0e-9
+  variance: 0.5
+  complexity: 0.01
+  diverged_penalty: 10.0
+
+telemetry:
+  path: experiments/runs/tier1_induction_head.jsonl

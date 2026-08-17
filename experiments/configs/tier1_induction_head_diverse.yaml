@@ -1,0 +1,113 @@
+# Tier-1 evolutionary search: same overnight-style budget as
+# tier1_mnist_diverse.yaml/tier1_mnist_novelty.yaml (population 32,
+# generations 200), but changing WHAT gets selected for instead of how much
+# exploration happens -- see the report analysis that motivated this file.
+#
+# Why: both tier1_mnist_diverse.jsonl and tier1_mnist_novelty.jsonl converged
+# to the exact same winning architecture -- Sign(Max(m, grad)) -- found
+# around generation 80-90 in BOTH runs, despite tier1_mnist_novelty.yaml
+# adding immigrant_count=6 and a heavier structural-mutation weight
+# specifically to fight convergence. Checking the top-ranked genomes by their
+# actual expression trees (not just counting "structurally distinct genomes",
+# which counts hyperparameter-only variants as distinct -- see
+# `python -m optisearch.report ... --unique`) showed immigrants/mutation-mix
+# kept the broader POPULATION diverse but never changed the WINNER: this
+# family genuinely dominates fitness on the MNIST-MLP proxy task, so no
+# amount of extra random material fed into tournament selection was ever
+# going to out-select it.
+#
+# Two changes here target the actual cause instead:
+#
+#   1. task: induction_head instead of mnist_mlp. Per fitness/tasks.py's
+#      docstring, MNIST/CIFAR are dense-classifier tasks nearly any
+#      reasonable optimizer converges on; induction_head needs a real
+#      induction-head-like circuit to form and separates optimizers by
+#      optimization quality, not just "did it avoid diverging" (manual
+#      testing there: Adam ~0.8-0.95 val_acc vs SGD+momentum ~0.03-0.04,
+#      near the 1/32 random baseline). A different task can reward a
+#      genuinely different family than the sign-momentum trick that wins on
+#      MNIST -- this is a single-task substitute for true multi-task fitness
+#      (which optisearch doesn't support yet -- evaluating one candidate
+#      across several ProxyTasks and combining the result would need new
+#      code in fitness/evaluator.py, fitness/objective.py, evolution/loop.py,
+#      fitness/parallel.py, and the telemetry schema; out of scope here).
+#
+#   2. crossover_prob: 0.2 (was 0.5). Crossover only recombines subtrees
+#      that already exist in the population -- it can't invent a new
+#      primitive combination, only average together material selection has
+#      already endorsed, which pulls the population toward the neighborhood
+#      of whatever's already winning. Lowering it shifts offspring
+#      production toward mutation (already weighted 0.45 structural / 0.30
+#      hyperparameter / 0.15 weight-decay-mode / 0.10 cautious in
+#      evolution/mutation.py), which is more likely to produce a genuinely
+#      new shape rather than a recombination of two already-similar parents.
+#
+# immigrant_count=6 and tournament_k=2 are carried over from
+# tier1_mnist_novelty.yaml: they didn't change the WINNER there, but they're
+# cheap insurance for population-level diversity and there's no reason to
+# drop them while testing a different lever.
+#
+# What to check afterward: `python -m optisearch.report
+# experiments/runs/tier1_induction_head_diverse.jsonl --unique --top 20`,
+# then look at the actual direction_expr/scale_expr/state_defs of the top
+# few (not just the count of "distinct genomes", which overcounts
+# hyperparameter-only variants) -- is the winner still a sign-momentum
+# design, or something structurally different (e.g. an Adam-shaped
+# Rsqrt(v)-based scale, given this task needs more careful step sizing)?
+#
+# Timing (this machine: 16 cores, RTX 3060 12GB): tier1_induction_head.yaml's
+# docstring measured "a few seconds per candidate-seed" for epochs=40 on
+# CPU. population_size=32 * seeds=2 = 64 trainings/generation; at an assumed
+# 3-6s/training that's ~190-380s/generation sequential -> 200 generations ~
+# 10.7-21.3h sequential. num_workers=8 below should cut that down, but by how
+# much is an estimate, not a measurement (tier1_mnist_novelty.yaml's own
+# smoke test saw ~3.1x wall-clock speedup from 4 workers on a different
+# config, not a clean 8x from 8) -- treat "a few hours to ~1 day" as the
+# working estimate and check actual progress early (telemetry line count /
+# 32 = current generation, per README) rather than trusting this number.
+
+task:
+  type: induction_head
+  kwargs:
+    vocab_size: 32
+    seq_len: 16
+    num_train: 2000
+    num_val: 400
+    batch_size: 64
+    d_model: 64
+    n_layers: 2
+    n_heads: 4
+    seed: 0
+
+evolution:
+  population_size: 32
+  generations: 200
+  lr: 0.003
+  seeds: [0, 1]
+  epochs: 40
+  max_wall_time_s: 60.0
+  device: cuda
+  tournament_k: 2
+  elite_count: 2
+  immigrant_count: 6
+  crossover_prob: 0.2
+  num_workers: 8  # this machine has 16 cores; evaluates 8 candidates concurrently, see README
+  max_operator_attempts: 5
+  max_genome_depth: 10
+  task_tier: tier1_induction_head_diverse
+  rng_seed: 3
+
+operators:
+  mutation: "optisearch.evolution.mutation:RandomMutation"
+  crossover: "optisearch.evolution.crossover:RandomCrossover"
+
+fitness_weights:
+  performance: 1.0
+  time_to_target: 0.1
+  memory: 1.0e-9
+  variance: 0.5
+  complexity: 0.01
+  diverged_penalty: 10.0
+
+telemetry:
+  path: experiments/runs/tier1_induction_head_diverse.jsonl

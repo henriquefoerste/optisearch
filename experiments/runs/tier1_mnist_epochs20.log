@@ -1,0 +1,5 @@
+nohup: ignoring input
+Done. 32 candidates in final population (generation 199).
+Best fitness this run: 0.8924 (genome='cross(cross(cross(cautious-lion,cross(cautiou…,cross(cross(cross(cautious-lion,cross(c…)')
+Telemetry written to experiments/runs/tier1_mnist_epochs20.jsonl
+

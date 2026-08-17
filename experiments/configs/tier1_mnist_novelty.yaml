@@ -1,0 +1,92 @@
+# Tier-1 evolutionary search: same task/budget as tier1_mnist_diverse.yaml
+# (population 32, 200 generations, same GPU cost), but with the population's
+# actual convergence behavior changed, not just its speed. That run found a
+# genuinely interesting structure (sign(max(momentum, grad)), see
+# experiments/runs/tier1_mnist_diverse.jsonl) around generation 90 -- then
+# spent the remaining 110 generations exclusively re-tuning that one
+# architecture's two hyperparameters. 3948 of 6400 candidates were
+# structurally distinct genomes, but essentially none of that late-run
+# diversity was a genuinely different ARCHITECTURE; it was all hyperparameter
+# variation within the same family (see `python -m optisearch.report ... --unique`).
+#
+# Two mechanisms were added to evolution/loop.py and evolution/mutation.py
+# specifically to push back on that, and this config is the isolated test of
+# whether they work -- same population/generations/task as the previous run,
+# only these two things differ:
+#
+#   1. immigrant_count: 6 (new). Every generation (not just generation 0),
+#      6 of the 32 slots (~19%) are filled with BRAND NEW random genomes
+#      instead of elites/mutation/crossover offspring. Without this, once one
+#      family pulls ahead, tournament selection can only ever breed FROM
+#      the existing population -- there is no route for a genuinely new
+#      structure to enter after generation 0.
+#
+#   2. RandomMutation's mutation-kind weights changed (code default, not
+#      config-exposed): structural mutation is now weighted 0.45 vs.
+#      hyperparameter perturbation's 0.30 (previously both were an equal
+#      0.25). A structural mutation on an already-tuned genome almost always
+#      makes fitness worse, so selection was weeding structural mutants out
+#      far faster than hyperparameter tweaks -- biasing the whole search
+#      toward hyperparameter-only exploration once any family got ahead.
+#
+# What to check afterward: `python -m optisearch.report
+# experiments/runs/tier1_mnist_novelty.jsonl --unique --top 20` and compare
+# how many genuinely different top-level architectures show up in the top 20
+# versus the single dominant family from the previous run.
+#
+# epochs: 10 (was 3) -- more training signal per candidate before fitness is
+# read off. Cost scales roughly linearly with epochs: the diverse.jsonl run
+# measured a real mean of 1.4s/candidate-seed at epochs=3, so epochs=10 is
+# ~4.7s/candidate-seed sequential (~1.4 * 10/3). 6400 candidates * 2 seeds *
+# 4.7s ~ 16.7h sequential.
+#
+# num_workers=8 (below) cuts that down, but the exact factor here is an
+# estimate, not a measurement: a real GPU smoke test of parallel evaluation
+# (4 workers, epochs=3, NOT this epochs=10 config) showed user-CPU-time
+# ~3.1x wall-clock time -- evidence of genuine concurrency, not a direct
+# sequential-vs-parallel wall-clock comparison at this config's exact
+# settings. Treat "a few hours" as the working estimate for the full 200
+# generations, and check actual progress early (telemetry line count / 32 =
+# current generation, see README) rather than trusting this number blindly.
+
+task:
+  type: mnist_mlp
+  kwargs:
+    data_dir: ./data
+    subset_size: 6000
+    val_size: 1000
+    batch_size: 128
+    seed: 0
+
+evolution:
+  population_size: 32
+  generations: 200
+  lr: 0.001
+  seeds: [0, 1]
+  epochs: 10
+  max_wall_time_s: 60.0
+  device: cuda
+  tournament_k: 2
+  elite_count: 2
+  immigrant_count: 6
+  num_workers: 8  # this machine has 16 cores; evaluates 8 candidates concurrently, see README
+  crossover_prob: 0.5
+  max_operator_attempts: 5
+  max_genome_depth: 10
+  task_tier: tier1_mnist_novelty
+  rng_seed: 2
+
+operators:
+  mutation: "optisearch.evolution.mutation:RandomMutation"
+  crossover: "optisearch.evolution.crossover:RandomCrossover"
+
+fitness_weights:
+  performance: 1.0
+  time_to_target: 0.1
+  memory: 1.0e-9
+  variance: 0.5
+  complexity: 0.01
+  diverged_penalty: 10.0
+
+telemetry:
+  path: experiments/runs/tier1_mnist_novelty.jsonl

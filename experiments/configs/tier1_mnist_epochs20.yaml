@@ -1,0 +1,77 @@
+# Tier-1 evolutionary search: identical to tier1_mnist_novelty.yaml (population
+# 32, 200 generations, immigrant_count=6, reweighted structural mutation,
+# num_workers=8, max_genome_depth=10) -- only `epochs` changes, from 10 to 20.
+# This isolates the effect of training signal per candidate from the
+# diversity-mechanism changes already tested in that run.
+#
+# Why: the novelty run's top result was fitness=0.898 (val_acc=94.5%) on
+# sign(max(momentum, grad)) + cautious, but with only 10 epochs of proxy
+# training each candidate's accuracy is a noisy, partially-converged read on
+# its true quality -- doubling epochs gives a less noisy signal and may let
+# genuinely slower-converging architectures (families that would eventually
+# overtake sign/cautious variants but need more steps to show it) compete on
+# a fairer footing instead of being weeded out early for looking worse at
+# epoch 10.
+#
+# Cost: measured directly from tier1_mnist_novelty.jsonl's own timestamps
+# (first record 14:31:37, last 18:05:27 UTC), not estimated -- that run took
+# 3h34m wall-clock for 6400 candidates at epochs=10, num_workers=8, i.e. a
+# real 2.0s/candidate average already including the 8-way parallel speedup.
+# Cost is expected to scale roughly with epoch count (most of the per-candidate
+# time is the training loop itself), so epochs=20 should land somewhere
+# around 2x that: ~6-7h wall-clock for the same 6400 candidates. This is a
+# scaling estimate from one measured run, not a second measurement -- check
+# actual progress early (telemetry line count / 32 = current generation, see
+# README) rather than trusting it blindly.
+#
+# rng_seed is kept identical to tier1_mnist_novelty.yaml (2) so this is a
+# clean single-variable comparison against that run, not a new random
+# trajectory.
+#
+# What to check afterward: `python -m optisearch.report
+# experiments/runs/tier1_mnist_epochs20.jsonl --unique --top 20` -- compare
+# both the top fitness/accuracy AND whether the winning architecture is still
+# sign(max(momentum, grad)) + cautious, against
+# experiments/runs/tier1_mnist_novelty.jsonl.
+
+task:
+  type: mnist_mlp
+  kwargs:
+    data_dir: ./data
+    subset_size: 6000
+    val_size: 1000
+    batch_size: 128
+    seed: 0
+
+evolution:
+  population_size: 32
+  generations: 200
+  lr: 0.001
+  seeds: [0, 1]
+  epochs: 20
+  max_wall_time_s: 60.0
+  device: cuda
+  tournament_k: 2
+  elite_count: 2
+  immigrant_count: 6
+  num_workers: 8  # this machine has 16 cores; evaluates 8 candidates concurrently, see README
+  crossover_prob: 0.5
+  max_operator_attempts: 5
+  max_genome_depth: 10
+  task_tier: tier1_mnist_epochs20
+  rng_seed: 2
+
+operators:
+  mutation: "optisearch.evolution.mutation:RandomMutation"
+  crossover: "optisearch.evolution.crossover:RandomCrossover"
+
+fitness_weights:
+  performance: 1.0
+  time_to_target: 0.1
+  memory: 1.0e-9
+  variance: 0.5
+  complexity: 0.01
+  diverged_penalty: 10.0
+
+telemetry:
+  path: experiments/runs/tier1_mnist_epochs20.jsonl

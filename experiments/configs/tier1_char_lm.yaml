@@ -1,0 +1,60 @@
+# Tier-1 evolutionary search: char-level next-token prediction on the
+# tiny-Shakespeare corpus (downloaded once to task.kwargs.data_dir on first
+# use, ~1MB/1.1M chars) with a tiny causal transformer (`_TinyTransformerLM`
+# in fitness/tasks.py). This is the closest proxy in this repo to the actual
+# "nanoGPT speedrun"-style benchmark that optimizers like Muon were
+# developed against, so it's the best available signal for whether a
+# candidate generalizes to real LLM training rather than just the small
+# dense classifiers Tier-1 started with (MNIST/CIFAR).
+#
+# 5 epochs over a 4000-window subset landed at val_acc ~0.31 (Adam) vs
+# ~0.25 (SGD+momentum) in manual testing on an RTX 3060-class GPU, a few
+# seconds per candidate -- adjust task.kwargs.subset_size or
+# evolution.epochs if wall time on your machine falls outside the ~20-60s/
+# generation range the rest of Tier-1 targets. target_val_loss (see
+# fitness/tasks.py::char_lm_task) is in nats; random-baseline is
+# ln(65)~=4.17 for this corpus's ~65-char vocabulary.
+
+task:
+  type: char_lm
+  kwargs:
+    data_dir: ./data
+    context_len: 64
+    subset_size: 4000
+    val_size: 800
+    batch_size: 64
+    d_model: 64
+    n_layers: 2
+    n_heads: 4
+    seed: 0
+
+evolution:
+  population_size: 12
+  generations: 5
+  lr: 0.003
+  seeds: [0, 1]
+  epochs: 5
+  max_wall_time_s: 60.0
+  device: cuda
+  tournament_k: 3
+  elite_count: 2
+  crossover_prob: 0.5
+  max_operator_attempts: 5
+  max_genome_depth: 4
+  task_tier: tier1_char_lm
+  rng_seed: 0
+
+operators:
+  mutation: "optisearch.evolution.mutation:RandomMutation"
+  crossover: "optisearch.evolution.crossover:RandomCrossover"
+
+fitness_weights:
+  performance: 1.0
+  time_to_target: 0.1
+  memory: 1.0e-9
+  variance: 0.5
+  complexity: 0.01
+  diverged_penalty: 10.0
+
+telemetry:
+  path: experiments/runs/tier1_char_lm.jsonl

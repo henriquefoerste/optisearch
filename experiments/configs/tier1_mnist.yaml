@@ -1,0 +1,47 @@
+# Tier-1 evolutionary search: small MLP on an MNIST subset.
+# Run with: python -m optisearch.cli --config experiments/configs/tier1_mnist.yaml
+#
+# Per-candidate wall time on a modest consumer GPU (e.g. RTX 3060) should
+# land well under the 20-60s budget this task size was chosen for; if a run
+# on your machine falls outside that range, adjust task.kwargs.subset_size
+# or evolution.epochs before scaling up population_size/generations.
+
+task:
+  type: mnist_mlp
+  kwargs:
+    data_dir: ./data
+    subset_size: 6000
+    val_size: 1000
+    batch_size: 128
+    seed: 0
+
+evolution:
+  population_size: 12
+  generations: 5
+  lr: 0.001
+  seeds: [0, 1]
+  epochs: 3
+  max_wall_time_s: 60.0
+  device: cuda
+  tournament_k: 3
+  elite_count: 2
+  crossover_prob: 0.5
+  max_operator_attempts: 5
+  max_genome_depth: 4
+  task_tier: tier1_mnist
+  rng_seed: 0
+
+operators:
+  mutation: "optisearch.evolution.mutation:RandomMutation"
+  crossover: "optisearch.evolution.crossover:RandomCrossover"
+
+fitness_weights:
+  performance: 1.0
+  time_to_target: 0.1
+  memory: 1.0e-9
+  variance: 0.5
+  complexity: 0.01
+  diverged_penalty: 10.0
+
+telemetry:
+  path: experiments/runs/tier1_mnist.jsonl
