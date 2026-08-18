@@ -53,9 +53,16 @@ import yaml
 from optisearch.cli import _build_task, _config_hash, _resolve_operator, _write_run_meta
 from optisearch.dsl.genome import OptimizerGenome
 from optisearch.evolution.loop import EvolutionConfig, EvolutionLoop, Individual, _write_checkpoint
-from optisearch.evolution.population import sample_random_genome
+from optisearch.evolution.population import sample_random_genome, seed_genomes
 from optisearch.fitness.objective import DEFAULT_WEIGHTS, ObjectiveWeights
+from optisearch.library import known_optimizers as lib
 from optisearch.telemetry.recorder import Recorder
+
+# `ALL_FACTORIES`' own keys, plus the one seed `seed_genomes()` adds that
+# isn't a distinct ALL_FACTORIES entry (the nesterov variant of the same
+# `sgd_momentum` factory) -- the complete vocabulary `--island-seeds`
+# accepts.
+_KNOWN_SEED_NAMES = set(lib.ALL_FACTORIES) | {"sgd_momentum_nesterov"}
 
 # Empirically observed on this task/hardware (tier1_induction_head_diverse:
 # population=32, epochs=40, seeds=[0,1], num_workers=8 on this machine's
@@ -64,31 +71,76 @@ from optisearch.telemetry.recorder import Recorder
 _OBSERVED_SECONDS_PER_CANDIDATE = 50785.29 / 6400
 
 
-def _seedless_population(
-    rng: random.Random, size: int, max_depth: int, lr: float, max_attempts: int
+def _parse_island_seed_spec(spec: str) -> list[str]:
+    """`""` -> no named seeds (pure random island). `"all"` -> every known
+    optimizer (`seed_genomes()`'s full catalog, the old `--seeded-islands`
+    behavior). Otherwise a comma-separated list of `ALL_FACTORIES`/
+    `sgd_momentum_nesterov` names, e.g. `"lion"` or `"adam,adamw,lars"`."""
+    spec = spec.strip()
+    if spec == "":
+        return []
+    names = [n.strip() for n in spec.split(",")]
+    if "all" in names:
+        if len(names) > 1:
+            raise ValueError(f"island-seeds spec {spec!r} mixes 'all' with explicit names -- use one or the other")
+        return ["all"]
+    unknown = set(names) - _KNOWN_SEED_NAMES
+    if unknown:
+        raise ValueError(
+            f"unknown optimizer name(s) {sorted(unknown)} in island-seeds spec {spec!r} -- "
+            f"choose from {sorted(_KNOWN_SEED_NAMES)}"
+        )
+    return names
+
+
+def _named_seed_genomes(names: list[str]) -> list[OptimizerGenome]:
+    if names == ["all"]:
+        return seed_genomes()
+    genomes = []
+    for name in names:
+        if name == "sgd_momentum_nesterov":
+            genomes.append(lib.sgd_momentum(nesterov=True))
+        else:
+            genomes.append(lib.ALL_FACTORIES[name]())
+    return genomes
+
+
+def _build_island_population(
+    rng: random.Random,
+    size: int,
+    chosen_seeds: list[OptimizerGenome],
+    max_depth: int,
+    lr: float,
+    max_attempts: int,
 ) -> list[OptimizerGenome]:
-    """`size` freshly random genomes, deliberately NEVER falling back to a
-    known-optimizer seed (unlike `population.py::init_population`'s own
-    `rng.choice(seeds).clone()` fallback) -- the whole point of a seedless
-    island is zero exposure to `library/known_optimizers.py`'s structures,
-    so it has to find its own basin instead of just re-discovering
-    `lion`/`signsgd`/`adam` the way every seeded island already does."""
+    """`chosen_seeds` (already-instantiated genomes, e.g. from
+    `_named_seed_genomes`) first -- one clone each, or a random subset of
+    them if there are more than `size` -- then the rest of the population
+    filled with fresh random genomes. Deliberately NEVER falls back to an
+    UNCHOSEN known-optimizer seed the way `population.py::init_population`'s
+    own `rng.choice(seeds).clone()` fallback does -- the whole point of a
+    hand-picked seed list is that only THOSE families are present at
+    generation 0, so a random-sampling failure raises instead of silently
+    smuggling in something the caller didn't ask for."""
     population: list[OptimizerGenome] = []
-    for i in range(size):
+    if chosen_seeds:
+        pool = chosen_seeds if size >= len(chosen_seeds) else rng.sample(chosen_seeds, k=size)
+        population.extend(g.clone() for g in pool)
+    while len(population) < size:
         genome = None
-        for attempt in range(3):  # a handful of extra full attempt-budgets, not one
+        for _attempt in range(3):  # a handful of extra full attempt-budgets, not one
             genome = sample_random_genome(
-                rng, max_depth=max_depth, max_attempts=max_attempts, name=f"random-{i}", lr=lr
+                rng, max_depth=max_depth, max_attempts=max_attempts, name=f"random-{len(population)}", lr=lr
             )
             if genome is not None:
                 break
         if genome is None:
             raise RuntimeError(
-                f"could not sample a valid seedless genome for slot {i} after repeated attempts "
+                f"could not sample a valid random genome for slot {len(population)} after repeated attempts "
                 "-- max_genome_depth or lr may be too aggressive for this task's dry-run shape"
             )
         population.append(genome)
-    return population
+    return population[:size]
 
 
 def _seed_checkpoint(
@@ -153,7 +205,7 @@ def _run_phase(
     crossover_op,
     evo_cfg: EvolutionConfig,
     telemetry_path: Path,
-    seed_population: list[OptimizerGenome] | None,
+    seed_population: list[OptimizerGenome],
     seed_operator_label: str,
     phase_label: str,
     raw_config_for_meta: dict,
@@ -165,7 +217,7 @@ def _run_phase(
     loop = EvolutionLoop(task, mutation_op, crossover_op, recorder, evo_cfg, task_spec=task_spec)
 
     checkpoint_exists = Path(evo_cfg.checkpoint_path).exists()
-    if not checkpoint_exists and seed_population is not None:
+    if not checkpoint_exists:
         # An existing checkpoint (finished or not) always wins over seeding
         # -- it's the authoritative record of what this phase's population
         # already is, from either a completed run or a crash mid-run. This
@@ -173,8 +225,7 @@ def _run_phase(
         _seed_checkpoint(loop, seed_population, seed_operator_label)
 
     print(f"[{phase_label}] population={evo_cfg.population_size} generations={evo_cfg.generations} "
-          f"crossover_prob={evo_cfg.crossover_prob} rng_seed={evo_cfg.rng_seed} "
-          f"seeded={'no' if seed_population is not None else 'default (known optimizers + random)'}")
+          f"crossover_prob={evo_cfg.crossover_prob} rng_seed={evo_cfg.rng_seed}")
 
     started_at = datetime.now(timezone.utc).isoformat()
     start_perf = time.perf_counter()
@@ -228,9 +279,23 @@ def main() -> None:
         "--seeded-islands",
         type=int,
         default=1,
-        help="First N islands start from init_population()'s normal known-optimizer-seed + random mix; "
-        "the rest start from pure random genomes only (never a known optimizer), to force genuinely "
-        "different starting basins instead of every island re-finding the same seed's family.",
+        help="Simple mode (ignored if --island-seeds is passed at all): first N islands start from the "
+        "full known-optimizer-seed + random mix; the rest start from pure random genomes only (never a "
+        "known optimizer), to force genuinely different starting basins instead of every island "
+        "re-finding the same seed's family.",
+    )
+    parser.add_argument(
+        "--island-seeds",
+        action="append",
+        default=None,
+        metavar="SPEC",
+        help="Fine-grained mode: pass once per island, IN ORDER (so --num-islands 3 needs exactly 3 of "
+        "these), overriding --seeded-islands entirely. Each SPEC is a comma-separated list of "
+        "optimizer names from library/known_optimizers.ALL_FACTORIES (e.g. 'lion' or 'adam,adamw,lars'), "
+        "the literal 'all' for the full seed catalog, or '' for no named seeds (pure random). Whatever "
+        "the named seeds don't fill of --island-population is topped up with random genomes, same as "
+        "always. Example: --num-islands 3 --island-seeds lion --island-seeds 'adam,adamw,lars' "
+        "--island-seeds '' gives one Lion-only island, one Adam-family island, and one pure-random island.",
     )
     parser.add_argument(
         "--island-population",
@@ -283,19 +348,35 @@ def main() -> None:
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    if args.seeded_islands < 0 or args.seeded_islands > args.num_islands:
-        raise ValueError(f"--seeded-islands ({args.seeded_islands}) must be in [0, --num-islands ({args.num_islands})]")
+    if args.island_seeds is not None:
+        if len(args.island_seeds) != args.num_islands:
+            raise ValueError(
+                f"--island-seeds was passed {len(args.island_seeds)} time(s) but --num-islands is "
+                f"{args.num_islands} -- pass exactly one SPEC per island, in order"
+            )
+        island_seed_specs = list(args.island_seeds)
+    else:
+        if args.seeded_islands < 0 or args.seeded_islands > args.num_islands:
+            raise ValueError(
+                f"--seeded-islands ({args.seeded_islands}) must be in [0, --num-islands ({args.num_islands})]"
+            )
+        island_seed_specs = ["all" if i < args.seeded_islands else "" for i in range(args.num_islands)]
+    # Parse eagerly, before any compute happens, so a typo'd optimizer name
+    # fails fast instead of after island 0 has already run for hours.
+    island_seed_names = [_parse_island_seed_spec(spec) for spec in island_seed_specs]
 
     total_island_evals = args.num_islands * island_population * args.island_generations
     merged_size = args.num_islands * island_population
     total_merge_evals = merged_size * args.merge_generations
     total_evals = total_island_evals + total_merge_evals
     eta_hours = total_evals * _OBSERVED_SECONDS_PER_CANDIDATE / 3600
+    print("Plan:")
+    for i, spec in enumerate(island_seed_specs):
+        label = spec if spec else "none (pure random)"
+        print(f"  island {i}: population={island_population} generations={args.island_generations} seeds=[{label}]")
+    print(f"  merge:    population={merged_size} generations={args.merge_generations} "
+          f"crossover_prob={args.merge_crossover_prob}")
     print(
-        f"Plan: {args.num_islands} islands x population={island_population} x "
-        f"{args.island_generations} generations ({args.seeded_islands} seeded, "
-        f"{args.num_islands - args.seeded_islands} seedless), then 1 merge phase x "
-        f"population={merged_size} x {args.merge_generations} generations.\n"
         f"Total candidate evaluations: {total_evals} (islands: {total_island_evals}, merge: {total_merge_evals}). "
         f"Rough ETA at this task/hardware's last observed rate: {eta_hours:.1f}h.\n"
     )
@@ -323,17 +404,17 @@ def main() -> None:
             task_tier=island_tier,
             crossover_prob=base_evo_cfg.get("crossover_prob", 0.2),
         )
-        seeded = i < args.seeded_islands
-        seed_population = None
-        if not seeded:
-            seed_rng = random.Random(evo_cfg.rng_seed)
-            seed_population = _seedless_population(
-                seed_rng,
-                island_population,
-                max_depth=evo_cfg.max_genome_depth,
-                lr=evo_cfg.lr,
-                max_attempts=evo_cfg.max_operator_attempts,
-            )
+        chosen_seeds = _named_seed_genomes(island_seed_names[i])
+        seed_rng = random.Random(evo_cfg.rng_seed)
+        seed_population = _build_island_population(
+            seed_rng,
+            island_population,
+            chosen_seeds,
+            max_depth=evo_cfg.max_genome_depth,
+            lr=evo_cfg.lr,
+            max_attempts=evo_cfg.max_operator_attempts,
+        )
+        spec_label = island_seed_specs[i] or "none (pure random)"
         final_pop = _run_phase(
             task=task,
             task_spec=task_spec,
@@ -342,9 +423,9 @@ def main() -> None:
             evo_cfg=evo_cfg,
             telemetry_path=out_dir / f"{island_tier}.jsonl",
             seed_population=seed_population,
-            seed_operator_label="seed" if seeded else "seed_seedless",
-            phase_label=f"island {i} ({'seeded' if seeded else 'seedless'})",
-            raw_config_for_meta={**cfg, "_island_script_args": vars(args), "_island_index": i},
+            seed_operator_label="seed",
+            phase_label=f"island {i} [{spec_label}]",
+            raw_config_for_meta={**cfg, "_island_script_args": vars(args), "_island_index": i, "_island_seeds": spec_label},
         )
         island_finalists.extend(final_pop)
 
