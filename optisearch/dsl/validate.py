@@ -22,6 +22,7 @@ DEFAULT_MAX_DEPTH = 12
 DEFAULT_DRY_RUN_SHAPE = (4, 4)
 DEFAULT_DRY_RUN_STEPS = 5
 DEFAULT_MAGNITUDE_BOUND = 1e6
+DEFAULT_DRY_RUN_LR = 0.01
 
 
 @dataclasses.dataclass
@@ -72,10 +73,17 @@ def _validate_dry_run(
     steps: int,
     grad_seed: int,
     magnitude_bound: float,
+    lr: float,
 ) -> ValidationResult:
     try:
-        p = torch.nn.Parameter(torch.randn(shape))
-        opt = compile(genome, [p], lr=0.01)
+        # Both the initial parameter values and the per-step gradients are
+        # drawn from `grad_seed`-derived generators (not the global RNG) so
+        # this dry run is fully deterministic -- a `Param`/`Norm`/`LARS`
+        # genome's finite/non-finite outcome must not depend on whatever
+        # state the global torch RNG happened to be in when validation ran.
+        init_gen = torch.Generator().manual_seed(grad_seed)
+        p = torch.nn.Parameter(torch.randn(shape, generator=init_gen))
+        opt = compile(genome, [p], lr=lr)
         g_gen = torch.Generator().manual_seed(grad_seed)
         for _ in range(steps):
             p.grad = torch.randn(shape, generator=g_gen)
@@ -98,8 +106,16 @@ def validate_genome(
     dry_run_steps: int = DEFAULT_DRY_RUN_STEPS,
     grad_seed: int = 0,
     magnitude_bound: float = DEFAULT_MAGNITUDE_BOUND,
+    lr: float = DEFAULT_DRY_RUN_LR,
 ) -> ValidationResult:
+    """`lr` defaults to `DEFAULT_DRY_RUN_LR` for standalone/test callers, but
+    `evolution/loop.py` and `evolution/population.py` always pass the
+    experiment's actual `EvolutionConfig.lr` -- a genome that's only stable
+    at lr=0.01 but diverges at the experiment's real (e.g. 0.001 or 0.003)
+    learning rate must fail here at the SAME lr the fitness evaluator will
+    actually train it at, or this dry run accepts/rejects candidates on a
+    scale that has nothing to do with the search."""
     static_result = _validate_static(genome, max_depth)
     if not static_result:
         return static_result
-    return _validate_dry_run(genome, dry_run_shape, dry_run_steps, grad_seed, magnitude_bound)
+    return _validate_dry_run(genome, dry_run_shape, dry_run_steps, grad_seed, magnitude_bound, lr)

@@ -255,16 +255,29 @@ def char_lm_task(
     stoi = {c: i for i, c in enumerate(chars)}
     ids = torch.tensor([stoi[c] for c in text], dtype=torch.long)
 
-    num_windows = len(ids) - context_len
-    if num_windows < subset_size + val_size:
+    # Split the corpus into two disjoint CHARACTER ranges first, THEN draw
+    # windows independently within each -- not a random per-window split
+    # over the full corpus. Adjacent windows overlap in up to
+    # `context_len - 1` characters, so a random per-window split routinely
+    # puts near-duplicate windows (e.g. offset by one character) on
+    # opposite sides of train/val: the model has effectively already seen
+    # almost the entire content of many "held-out" val windows during
+    # training, which is real leakage, not just harmless correlation.
+    # Restricting train windows to start entirely within [0, split) and val
+    # windows to start entirely within [split, total) guarantees zero
+    # character overlap between any train window and any val window.
+    total_chars = len(ids)
+    split = total_chars - val_size - context_len
+    train_windows = split - context_len  # valid train starts: [0, train_windows)
+    val_windows = total_chars - context_len - split  # valid val starts: [split, split + val_windows)
+    if split <= 0 or train_windows < subset_size or val_windows < val_size:
         raise ValueError(
-            f"corpus too short ({len(ids)} chars) for context_len={context_len} and "
-            f"subset_size+val_size={subset_size + val_size}"
+            f"corpus too short ({total_chars} chars) for context_len={context_len} and "
+            f"subset_size+val_size={subset_size + val_size} with a leakage-free contiguous split"
         )
     gen = torch.Generator().manual_seed(seed)
-    perm = torch.randperm(num_windows, generator=gen)
-    train_idx = perm[:subset_size]
-    val_idx = perm[subset_size : subset_size + val_size]
+    train_idx = torch.randperm(train_windows, generator=gen)[:subset_size]
+    val_idx = split + torch.randperm(val_windows, generator=gen)[:val_size]
 
     def make_dataset(idx: torch.Tensor) -> TensorDataset:
         xs = torch.stack([ids[i : i + context_len] for i in idx.tolist()])

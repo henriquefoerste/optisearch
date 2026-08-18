@@ -132,16 +132,42 @@ def _mutate_grow(genome: OptimizerGenome, rng: random.Random, max_depth: int) ->
     return genome
 
 
+_ZERO_ESCAPE_BOUND = 1e-9
+_ZERO_ESCAPE_RANGE = (1e-6, 1.0)
+
+
 def _mutate_hyperparam(genome: OptimizerGenome, rng: random.Random, max_depth: int) -> OptimizerGenome:
     if not genome.hyperparams:
         return genome
-    key = rng.choice(list(genome.hyperparams.keys()))
-    factor = math.exp(rng.gauss(0.0, 0.3))
-    value = genome.hyperparams[key] * factor
+    # Every randomly sampled genome carries the full
+    # `population.py::STANDARD_HYPERPARAMS` namespace regardless of which
+    # keys its tree actually reaches (e.g. `threshold` sitting there with
+    # no `Rectify` node anywhere) -- picking uniformly among ALL of
+    # `hyperparams` mostly picks a key nothing reads, silently returning a
+    # phenotypically-identical "mutant". Restrict to keys that can actually
+    # change compiled behavior; fall back to the full set only if somehow
+    # none are used (still better than crashing on an empty choice).
+    candidates = list(genome.used_hyperparam_keys()) or list(genome.hyperparams.keys())
+    key = rng.choice(candidates)
+    current = genome.hyperparams[key]
     if key in _BETA_LIKE_KEYS:
-        value = min(max(value, 1e-3), 0.9999)
+        value = min(max(current * math.exp(rng.gauss(0.0, 0.3)), 1e-3), 0.9999)
+    elif abs(current) <= _ZERO_ESCAPE_BOUND:
+        # A multiplicative step can never move a value away from exactly 0
+        # (0 * factor == 0 for any factor) -- the old `max(value, 1e-12)`
+        # floor turned this into a hard pin at exactly 1e-12 after the
+        # first mutation, from which a zero-drift log-normal random walk
+        # would need dozens of successive favorable draws to reach a scale
+        # that matters (e.g. weight_decay ~1e-4..1e-2, which starts at 0.0
+        # for every randomly sampled genome -- see
+        # `population.py::STANDARD_HYPERPARAMS`). Jump straight to a fresh
+        # log-uniform value instead, so a parameter that legitimately
+        # starts at 0 is actually reachable by search, not just
+        # theoretically mutable.
+        lo, hi = _ZERO_ESCAPE_RANGE
+        value = math.exp(rng.uniform(math.log(lo), math.log(hi)))
     else:
-        value = max(value, 1e-12)
+        value = max(current * math.exp(rng.gauss(0.0, 0.3)), 1e-12)
     genome.hyperparams[key] = value
     return genome
 

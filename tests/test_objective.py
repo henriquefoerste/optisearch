@@ -88,6 +88,29 @@ def test_objective_vector_all_diverged_is_negative_infinity():
     assert all(v == float("-inf") for v in vec)
 
 
+def test_time_term_penalizes_seeds_that_never_reach_target():
+    # Regression test: a finite (non-diverged, non-timed-out) seed that ran
+    # to completion WITHOUT ever reaching the target loss used to be
+    # excluded from the time-to-target average entirely, rather than
+    # scoring 0 -- so "reaches target on 1 of 2 seeds" got the same time
+    # bonus as "reaches target on 2 of 2 seeds" whenever the one seed that
+    # did succeed was equally fast. Neither `diverged_fraction` nor
+    # `timeout_fraction` covers this failure mode (the seed is numerically
+    # healthy and didn't time out -- it just never got there).
+    same_hit_time = 2.0
+    reaches_on_both = _metrics(
+        [_seed(0.8, wall_time_to_target_s=same_hit_time), _seed(0.8, wall_time_to_target_s=same_hit_time)]
+    )
+    reaches_on_one = _metrics(
+        [_seed(0.8, wall_time_to_target_s=same_hit_time), _seed(0.8, wall_time_to_target_s=None)]
+    )
+    vec_both = objective_vector(reaches_on_both, program_node_count=5)
+    vec_one = objective_vector(reaches_on_one, program_node_count=5)
+    assert vec_both[4] > vec_one[4]  # index 4 is time_term; performance (index 0) is equal in both cases
+    assert vec_both[0] == vec_one[0]
+    assert scalarize(reaches_on_both, 5) > scalarize(reaches_on_one, 5)
+
+
 def test_objective_vector_covers_the_same_dimensions_as_scalarize():
     # objective_vector() must reflect every objective scalarize() weighs --
     # a Pareto front computed over a narrower set of dimensions than the

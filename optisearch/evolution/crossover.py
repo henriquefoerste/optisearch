@@ -4,9 +4,11 @@ only ever depends on the `CrossoverOperator` ABC."""
 from __future__ import annotations
 
 import abc
+import dataclasses
 import random
 
 from optisearch.dsl.genome import OptimizerGenome
+from optisearch.dsl.nodes import iter_nodes
 from optisearch.evolution._tree_ops import count_nodes, replace_nth_node
 from optisearch.evolution.mutation import RandomMutation
 
@@ -27,6 +29,15 @@ def _short(name: str) -> str:
     the exact ancestry is still fully recoverable from `parent_ids` in
     telemetry, which this doesn't touch."""
     return name if len(name) <= _MAX_NAME_LEN else name[: _MAX_NAME_LEN - 1] + "…"
+
+
+def _referenced_keys(node) -> set[str]:
+    keys: set[str] = set()
+    for n in iter_nodes(node):
+        for f in dataclasses.fields(n):
+            if f.name == "key" or f.name.endswith("_key"):
+                keys.add(getattr(n, f.name))
+    return keys
 
 
 class CrossoverOperator(abc.ABC):
@@ -71,7 +82,14 @@ class RandomCrossover(CrossoverOperator):
     commits one that actually changes something; if every shared slot truly
     is identical between the two parents, it falls back to a point mutation
     so the caller still gets a genuinely new candidate instead of a clone
-    mislabeled as a crossover."""
+    mislabeled as a crossover.
+
+    The spliced-in subtree brings ITS hyperparameter VALUES along with it
+    (any key it references gets copied from `b` into the child), not just
+    its structure. Without this, a donor subtree that only performed well
+    under `b`'s tuned values (e.g. a particular `eps`) would arrive in the
+    child still wired to `a`'s unrelated value for that same key -- the
+    structure recombines but the tuning that made it good doesn't."""
 
     def crossover(
         self, a: OptimizerGenome, b: OptimizerGenome, rng: random.Random, context: dict | None = None
@@ -89,6 +107,9 @@ class RandomCrossover(CrossoverOperator):
             new_root = replace_nth_node(target_root, idx, [0], lambda _n: donor_subtree)
             if new_root != target_root:
                 _set_tree(child, slot, new_root)
+                for key in _referenced_keys(donor_subtree):
+                    if key in donor.hyperparams:
+                        child.hyperparams[key] = donor.hyperparams[key]
                 child.name = f"cross({_short(a.name)},{_short(b.name)})"
                 return child
 

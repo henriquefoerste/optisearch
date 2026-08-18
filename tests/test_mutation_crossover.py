@@ -1,6 +1,7 @@
 import random
 
-from optisearch.dsl.nodes import Clamp, iter_nodes, tree_depth
+from optisearch.dsl.genome import OptimizerGenome
+from optisearch.dsl.nodes import Clamp, Const, Grad, Rsqrt, iter_nodes, tree_depth
 from optisearch.dsl.validate import validate_genome
 from optisearch.evolution.crossover import RandomCrossover
 from optisearch.evolution.mutation import RandomMutation
@@ -104,6 +105,45 @@ def test_random_mutation_favors_structural_changes():
     assert structural > 400 * 0.35
 
 
+def test_hyperparam_mutation_never_touches_a_key_the_genome_does_not_use():
+    # Regression test: a freshly random genome carries the full
+    # `STANDARD_HYPERPARAMS` namespace (population.py) regardless of which
+    # keys its particular tree actually reaches, so picking a mutation
+    # target uniformly among ALL hyperparams mostly changed a key nothing
+    # reads -- a phenotypically-identical "mutant" that still consumed an
+    # evaluation slot.
+    rng = random.Random(11)
+    genome = random_genome(rng, max_depth=3)
+    used = genome.used_hyperparam_keys()
+    mutator = RandomMutation()
+    for _ in range(500):
+        child = mutator.mutate(genome.clone(), rng)
+        changed = {
+            key
+            for key, value in genome.hyperparams.items()
+            if child.hyperparams.get(key) != value
+        }
+        assert changed <= used, f"mutation changed unused key(s) {changed - used}"
+
+
+def test_hyperparam_mutation_can_escape_a_zero_valued_weight_decay():
+    # Regression test: multiplicative mutation (`value = current * factor`)
+    # can never move exactly 0 away from 0 -- it used to floor at exactly
+    # 1e-12 every time, from which a zero-drift log-normal random walk
+    # would need dozens of successive favorable draws to reach a scale
+    # that matters (e.g. weight_decay ~1e-4..1e-2).
+    genome = lib.adamw(weight_decay=0.0)  # weight_decay_mode="decoupled", so the key is "used"
+    rng = random.Random(13)
+    mutator = RandomMutation()
+    reached_useful_scale = False
+    for _ in range(200):
+        genome = mutator.mutate(genome, rng)
+        if genome.hyperparams["weight_decay"] >= 1e-4:
+            reached_useful_scale = True
+            break
+    assert reached_useful_scale
+
+
 def test_repeated_mutation_yields_at_least_some_valid_genomes():
     rng = random.Random(1)
     mutator = RandomMutation()
@@ -159,6 +199,36 @@ def test_crossover_name_length_stays_bounded_across_many_generations():
         genome = crossover.crossover(genome, partner, rng)
         max_name_len_seen = max(max_name_len_seen, len(genome.name))
     assert max_name_len_seen < 200
+
+
+def test_crossover_brings_donor_hyperparam_values_along_with_its_subtree():
+    # Regression test: the spliced-in subtree used to keep the RECIPIENT's
+    # hyperparameter values for any key it references -- a donor subtree
+    # that only performed well under the donor's tuned `eps` arrived still
+    # wired to the recipient's unrelated `eps`, so structure recombined but
+    # the tuning that made it good didn't.
+    a = OptimizerGenome(
+        name="a",
+        state_defs={},
+        direction_expr=Const("eps"),  # single-node slot: any successful splice replaces it wholesale
+        scale_expr=Const("one"),  # identical in both genomes -- never a productive splice target
+        hyperparams={"eps": 1e-8, "one": 1.0},
+    )
+    b = OptimizerGenome(
+        name="b",
+        state_defs={},
+        direction_expr=Rsqrt("eps", Grad()),  # structurally different from a's direction_expr
+        scale_expr=Const("one"),
+        hyperparams={"eps": 1e-3, "one": 1.0},
+    )
+    rng = random.Random(4)
+    crossover = RandomCrossover()
+    for _ in range(30):
+        child = crossover.crossover(a, b, rng)
+        if child.direction_expr == b.direction_expr:
+            assert child.hyperparams["eps"] == b.hyperparams["eps"]
+            return
+    raise AssertionError("crossover never spliced the donor's direction_expr in 30 tries")
 
 
 def test_crossover_of_identical_genomes_falls_back_to_mutation():

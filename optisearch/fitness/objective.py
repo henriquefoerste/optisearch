@@ -64,9 +64,19 @@ def _compute_components(metrics: CandidateMetrics) -> _Components:
 
     # Real wall-clock time to reach the target loss, not the epoch number --
     # an epoch count alone can't distinguish "reached the target in the same
-    # epoch but 10x slower per step" from a genuinely faster candidate.
-    times = [s.wall_time_to_target_s for s in finite_seeds if s.wall_time_to_target_s is not None]
-    time_term = _mean([1.0 / max(t, 1e-6) for t in times])  # smaller time-to-target -> larger term
+    # epoch but 10x slower per step" from a genuinely faster candidate. A
+    # finite (non-diverged, non-timed-out) seed that simply never reached
+    # the target loss within `epochs` scores 0 here, not "excluded" --
+    # excluding it would let a candidate that only hits the target on 1 of
+    # 10 seeds get the same time bonus as one that hits it on 10 of 10,
+    # since neither `diverged_fraction` nor `timeout_fraction` covers
+    # "ran to completion without ever reaching the target".
+    time_term = _mean(
+        [
+            1.0 / max(s.wall_time_to_target_s, 1e-6) if s.wall_time_to_target_s is not None else 0.0
+            for s in finite_seeds
+        ]
+    )
 
     return _Components(True, performance, variance, time_term, diverged_fraction, timeout_fraction)
 

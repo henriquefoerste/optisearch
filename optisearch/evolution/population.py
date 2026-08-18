@@ -58,7 +58,7 @@ from optisearch.dsl.nodes import (
     StepValue,
     Sub,
 )
-from optisearch.dsl.validate import validate_genome
+from optisearch.dsl.validate import DEFAULT_DRY_RUN_LR, validate_genome
 from optisearch.library import known_optimizers as lib
 
 STANDARD_HYPERPARAMS: dict[str, float] = {
@@ -163,15 +163,23 @@ def random_genome(rng: random.Random, name: str = "random", max_depth: int = 4) 
 
 
 def sample_random_genome(
-    rng: random.Random, max_depth: int = 4, max_attempts: int = 20, name: str = "random"
+    rng: random.Random,
+    max_depth: int = 4,
+    max_attempts: int = 20,
+    name: str = "random",
+    lr: float = DEFAULT_DRY_RUN_LR,
 ) -> OptimizerGenome | None:
     """A freshly random, validated genome, or `None` if `max_attempts` all
     failed validation. Used both to fill out `init_population` and (see
     `evolution/loop.py`'s `immigrant_count`) to inject brand-new structure
-    into later generations, not just generation 0."""
+    into later generations, not just generation 0. `lr` should be the
+    experiment's actual learning rate (see `validate_genome`'s docstring) --
+    otherwise a candidate that's only numerically stable at lr=0.01 could
+    pass here and still diverge the moment the fitness evaluator trains it
+    at the experiment's real, possibly very different, learning rate."""
     for i in range(max_attempts):
         genome = random_genome(rng, name=f"{name}-{i}", max_depth=max_depth)
-        if validate_genome(genome):
+        if validate_genome(genome, lr=lr):
             return genome
     return None
 
@@ -187,12 +195,16 @@ def seed_genomes() -> list[OptimizerGenome]:
 
 
 def init_population(
-    rng: random.Random, size: int, max_depth: int = 4, max_attempts: int = 20
+    rng: random.Random,
+    size: int,
+    max_depth: int = 4,
+    max_attempts: int = 20,
+    lr: float = DEFAULT_DRY_RUN_LR,
 ) -> list[OptimizerGenome]:
     seeds = seed_genomes()
     initial_seeds = seeds if size >= len(seeds) else rng.sample(seeds, k=size)
     population = [g.clone() for g in initial_seeds]
     while len(population) < size:
-        genome = sample_random_genome(rng, max_depth, max_attempts, name="random")
+        genome = sample_random_genome(rng, max_depth, max_attempts, name="random", lr=lr)
         population.append(genome if genome is not None else rng.choice(seeds).clone())
     return population[:size]

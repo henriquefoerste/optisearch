@@ -300,7 +300,9 @@ class EvolutionLoop:
             else:
                 population = [
                     Individual(genome, parent_ids=[], operator_applied="seed")
-                    for genome in init_population(self.rng, cfg.population_size, max_depth=cfg.max_genome_depth)
+                    for genome in init_population(
+                        self.rng, cfg.population_size, max_depth=cfg.max_genome_depth, lr=cfg.lr
+                    )
                 ]
 
             if start_generation >= cfg.generations:
@@ -398,7 +400,9 @@ class EvolutionLoop:
 
         immigrant_slots = min(cfg.immigrant_count, cfg.population_size - len(next_population))
         for _ in range(immigrant_slots):
-            genome = sample_random_genome(self.rng, max_depth=cfg.max_genome_depth, max_attempts=cfg.max_operator_attempts)
+            genome = sample_random_genome(
+                self.rng, max_depth=cfg.max_genome_depth, max_attempts=cfg.max_operator_attempts, lr=cfg.lr
+            )
             if genome is not None:
                 next_population.append(Individual(genome, parent_ids=[], operator_applied="immigrant"))
 
@@ -439,7 +443,10 @@ class EvolutionLoop:
             # accounting at all, so validation's hardcoded 12 was the ONLY
             # thing capping a crossover child's depth, silently ignoring
             # whatever max_genome_depth the config actually asked for.
-            if validate_genome(child_genome, max_depth=cfg.max_genome_depth):
+            # Likewise `lr=cfg.lr`, not validate.py's own default: a
+            # candidate must pass its dry run at the SAME learning rate the
+            # fitness evaluator will actually train it at.
+            if validate_genome(child_genome, max_depth=cfg.max_genome_depth, lr=cfg.lr):
                 return Individual(child_genome, parent_ids=parent_ids, operator_applied=operator_name)
 
         fallback = self.rng.choice([ind for ind, _ in scored])

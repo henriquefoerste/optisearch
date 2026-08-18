@@ -1,0 +1,64 @@
+{
+  "run_id": "00d6a69108e6",
+  "config_hash": "7dd6e9ce7829",
+  "config": {
+    "task": {
+      "type": "induction_head",
+      "kwargs": {
+        "vocab_size": 32,
+        "seq_len": 16,
+        "num_train": 2000,
+        "num_val": 400,
+        "batch_size": 64,
+        "d_model": 64,
+        "n_layers": 2,
+        "n_heads": 4,
+        "seed": 0
+      }
+    },
+    "evolution": {
+      "population_size": 32,
+      "generations": 200,
+      "lr": 0.003,
+      "seeds": [
+        0,
+        1
+      ],
+      "epochs": 40,
+      "max_wall_time_s": 60.0,
+      "device": "cuda",
+      "tournament_k": 2,
+      "elite_count": 2,
+      "immigrant_count": 6,
+      "crossover_prob": 0.2,
+      "num_workers": 8,
+      "max_operator_attempts": 5,
+      "max_genome_depth": 10,
+      "task_tier": "tier1_induction_head_diverse",
+      "rng_seed": 3
+    },
+    "operators": {
+      "mutation": "optisearch.evolution.mutation:RandomMutation",
+      "crossover": "optisearch.evolution.crossover:RandomCrossover"
+    },
+    "fitness_weights": {
+      "performance": 1.0,
+      "time_to_target": 0.1,
+      "memory": 1e-09,
+      "variance": 0.5,
+      "complexity": 0.01,
+      "diverged_penalty": 10.0
+    },
+    "telemetry": {
+      "path": "experiments/runs/tier1_induction_head_diverse.jsonl"
+    }
+  },
+  "started_at": "2026-08-17T22:43:19.374166+00:00",
+  "finished_at": "2026-08-18T12:49:44.666756+00:00",
+  "duration_s": 50785.292572302,
+  "python_version": "3.11.11 (main, Dec 11 2024, 16:28:39) [GCC 11.2.0]",
+  "platform": "Linux-6.14.0-33-generic-x86_64-with-glibc2.39",
+  "hostname": "henrique-Default-string",
+  "torch_version": "2.5.1+cu124",
+  "cuda_available": true
+}

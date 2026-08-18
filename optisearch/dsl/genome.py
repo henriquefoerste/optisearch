@@ -8,7 +8,7 @@ from __future__ import annotations
 import dataclasses
 from typing import Literal
 
-from optisearch.dsl.nodes import Node
+from optisearch.dsl.nodes import Node, iter_nodes
 
 WeightDecayMode = Literal["none", "coupled", "decoupled"]
 
@@ -77,3 +77,27 @@ class OptimizerGenome:
         the simplest way to guarantee mutation/crossover never share Node
         objects between parent and child genomes)."""
         return OptimizerGenome.from_dict(self.to_dict())
+
+    def used_hyperparam_keys(self) -> set[str]:
+        """Hyperparam keys that can actually change this genome's compiled
+        behavior: keys referenced by a `Const`/keyed node somewhere in
+        `direction_expr`/`scale_expr`/`state_defs`, plus `weight_decay`
+        (applied directly by `dsl/compiler.py` based on
+        `weight_decay_mode`, never via a tree node) when weight decay is
+        enabled, plus `trust_coeff` (same story, gated on
+        `lars_trust_ratio`). Every other key present in `hyperparams` is
+        inert -- e.g. a freshly sampled genome carries all of
+        `population.py::STANDARD_HYPERPARAMS` regardless of which ones its
+        particular tree actually reaches, so `threshold` sitting unused in
+        `hyperparams` doesn't mean this genome has a `Rectify` node."""
+        keys: set[str] = set()
+        for tree in (self.direction_expr, self.scale_expr, *self.state_defs.values()):
+            for node in iter_nodes(tree):
+                for f in dataclasses.fields(node):
+                    if f.name == "key" or f.name.endswith("_key"):
+                        keys.add(getattr(node, f.name))
+        if self.weight_decay_mode != "none":
+            keys.add("weight_decay")
+        if self.lars_trust_ratio:
+            keys.add("trust_coeff")
+        return keys & set(self.hyperparams)
