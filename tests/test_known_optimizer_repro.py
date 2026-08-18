@@ -220,6 +220,28 @@ def test_cautious_adamw_matches_adamw_masked_by_hand():
     assert torch.allclose(p_dsl, p, **TOL)
 
 
+def test_cautious_lion_matches_lion_masked_by_hand():
+    # Same cross-check as test_cautious_adamw_matches_adamw_masked_by_hand,
+    # built on top of the already-verified `_reference_lion` math instead of
+    # re-deriving Lion -- isolates "does the cautious flag compose correctly
+    # with Lion" from "is Lion's math right".
+    grads = _grad_sequence()
+    genome = lib.cautious_lion(beta1=0.9, beta2=0.99, weight_decay=0.1)
+    assert genome.cautious is True
+    p_dsl = _run_dsl(genome, lr=0.01, grads=grads)
+
+    p = _init_param()
+    m = torch.zeros_like(p)
+    beta1, beta2, wd, lr = 0.9, 0.99, 0.1, 0.01
+    for g in grads:
+        update = torch.sign(beta1 * m + (1 - beta1) * g)
+        mask = (update * g > 0).to(update.dtype)
+        update = update * mask / mask.mean().clamp_min(1e-6)
+        p = p * (1 - lr * wd) - lr * update
+        m = beta2 * m + (1 - beta2) * g
+    assert torch.allclose(p_dsl, p, **TOL)
+
+
 # --- Verified directly against the real `pytorch_optimizer` (kozistr)
 # package -- much stronger than a hand-written reference, since it's an
 # independent implementation, not our own re-derivation of the paper. Skips
