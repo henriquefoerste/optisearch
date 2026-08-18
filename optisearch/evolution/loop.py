@@ -425,11 +425,21 @@ class EvolutionLoop:
                 operator_name = "crossover"
             else:
                 parent = tournament_select(scored_pairs, self.rng, k=cfg.tournament_k)
-                child_genome = self.mutation_op.mutate(parent, self.rng)
+                child_genome = self.mutation_op.mutate(
+                    parent, self.rng, context={"max_genome_depth": cfg.max_genome_depth}
+                )
                 parent_ids = [ind_by_genome_id[id(parent)].candidate_id]
                 operator_name = "mutation"
 
-            if validate_genome(child_genome):
+            # `max_depth=cfg.max_genome_depth`, not validate.py's own
+            # DEFAULT_MAX_DEPTH=12 -- without this, the config's depth
+            # budget was only ever honored by fresh generation
+            # (random_tree/_mutate_grow already respect it at construction
+            # time); crossover splices whole subtrees with no depth
+            # accounting at all, so validation's hardcoded 12 was the ONLY
+            # thing capping a crossover child's depth, silently ignoring
+            # whatever max_genome_depth the config actually asked for.
+            if validate_genome(child_genome, max_depth=cfg.max_genome_depth):
                 return Individual(child_genome, parent_ids=parent_ids, operator_applied=operator_name)
 
         fallback = self.rng.choice([ind for ind, _ in scored])

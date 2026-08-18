@@ -1,0 +1,125 @@
+# Tier-1 evolutionary search: isolates population_size as the main new
+# variable, everything else held identical to tier1_induction_head_diverse.yaml
+# (same task, crossover_prob=0.2, tournament_k, elite_count, seeds, epochs,
+# lr) EXCEPT max_genome_depth (10 -> 20, see below) -- so most of the
+# difference in outcome can still be attributed to population size, with
+# max_genome_depth as a second, deliberate, documented change rather than
+# an accidental one.
+#
+# max_genome_depth: 20 (was 10). Two things changed since
+# tier1_induction_head_diverse.yaml was written, both making a bigger value
+# actually meaningful now instead of just cosmetic:
+#   1. evolution/mutation.py gained `_mutate_grow` (subtree mutation, can
+#      change arity/size, not just swap an operator in place like
+#      `_mutate_structure`) -- trees can now genuinely grow toward
+#      max_genome_depth, not just start there via a seed/immigrant and stay
+#      whatever size they started at.
+#   2. `EvolutionLoop._produce_offspring`'s call to `validate_genome` used to
+#      NOT pass `max_depth`, so it silently validated against validate.py's
+#      own hardcoded `DEFAULT_MAX_DEPTH=12` regardless of what
+#      `max_genome_depth` said -- a crossover child (which splices whole
+#      subtrees with no depth accounting at construction time) deeper than
+#      12 was always rejected even under a config asking for more. That's
+#      fixed now: validation uses `max_genome_depth` directly, so 20 here
+#      actually raises the ceiling instead of being silently clamped back to
+#      12 by validation.
+# Bigger trees aren't capped by fiat beyond this -- `fitness_weights.complexity`
+# penalizes node_count directly, and a bigger tree means more per-step Python-
+# level DSL interpretation (see fitness/parallel.py's docstring), so it's more
+# likely to hit max_wall_time_s and get timeout-penalized. Selection is what's
+# relied on to prune whatever growing this far doesn't earn its keep, not a
+# tighter depth cap.
+#
+# Why: tier1_mnist_diverse.yaml (population 32, no immigrants) and
+# tier1_mnist_novelty.yaml (same population, +immigrant_count=6,
+# +heavier structural-mutation weight) converged to the SAME winning
+# architecture in both runs -- immigrant_count/mutation weight changed how
+# diverse the broader population stayed, but never changed what topped the
+# ranking. population_size itself was never varied across any of those
+# comparisons; this run tests that specific lever in isolation.
+#
+# Why population_size might matter where immigrant_count alone didn't:
+# elite_count stays fixed at 2 while population_size goes from 32 to 128,
+# so the elite fraction that's "locked in" every generation drops from
+# ~6.25% to ~1.56% -- diluting how hard the incumbent family can crowd out
+# challengers. immigrant_count is scaled UP proportionally (24/128 ~= 18.75%,
+# matching tier1_mnist_novelty.yaml's 6/32 ratio), and a 4x bigger
+# population means 4x more mutation/crossover events per generation, i.e.
+# more independent chances for a genuinely new structure to win a
+# tournament and get to reproduce -- not a gentler per-tournament selection
+# pressure (tournament_k stays 2), but more INDEPENDENT trials of it per
+# generation. This does NOT change the underlying fitness landscape: if
+# sign-momentum genuinely dominates under this task/objective (as it has in
+# every prior run, MNIST and induction_head alike), a bigger population
+# most likely finds a better-tuned sign-momentum winner, not a different
+# family -- but it should surface stronger runner-up families that
+# immigrant_count alone couldn't keep alive long enough to develop.
+#
+# Cost (this machine: 16 cores, RTX 3060 12GB; num_workers=8, all 16 cores
+# available since this is meant to run AFTER tier1_induction_head_diverse's
+# job finishes): observed ~246-266s/generation at population_size=32 with
+# num_workers=8 on this exact task. At population_size=128 (4x) with the
+# SAME num_workers=8, expect roughly 4x that per generation (~1000s / ~17min)
+# -- this is an extrapolation, not a re-measurement, since 4x the candidates
+# through the same 8 workers isn't guaranteed to scale perfectly linearly.
+# generations=200 (matching the prior runs, for comparability -- the
+# previous winners only emerged around generation 80-90) at that rate is
+# ~57h (~2.4 days), NOT an overnight run. It's safe to interrupt at any
+# point (telemetry already written is never lost, see
+# tier1_mnist_diverse.yaml's notes) if 2.4 days turns out to be more than
+# you want to commit to -- shorten `generations` and re-launch rather than
+# letting it run past the point you actually need.
+#
+# What to check afterward: `python scripts/best_diverse.py
+# experiments/runs/tier1_induction_head_population128.jsonl --top 20` (or
+# `python -m optisearch.report ... --unique --top 20`) -- is the top
+# structure still a sign-momentum variant? If so, check further down the
+# ranking (best_diverse.py's --top can go higher) for how close the
+# best NON-sign-momentum structure gets -- that's the actual signal this
+# run is testing for, not just whether #1 changed.
+
+task:
+  type: induction_head
+  kwargs:
+    vocab_size: 32
+    seq_len: 16
+    num_train: 2000
+    num_val: 400
+    batch_size: 64
+    d_model: 64
+    n_layers: 2
+    n_heads: 4
+    seed: 0
+
+evolution:
+  population_size: 128
+  generations: 200
+  lr: 0.003
+  seeds: [0, 1]
+  epochs: 40
+  max_wall_time_s: 60.0
+  device: cuda
+  tournament_k: 2
+  elite_count: 2
+  immigrant_count: 24
+  crossover_prob: 0.2
+  num_workers: 8
+  max_operator_attempts: 5
+  max_genome_depth: 20
+  task_tier: tier1_induction_head_population128
+  rng_seed: 4
+
+operators:
+  mutation: "optisearch.evolution.mutation:RandomMutation"
+  crossover: "optisearch.evolution.crossover:RandomCrossover"
+
+fitness_weights:
+  performance: 1.0
+  time_to_target: 0.1
+  memory: 1.0e-9
+  variance: 0.5
+  complexity: 0.01
+  diverged_penalty: 10.0
+
+telemetry:
+  path: experiments/runs/tier1_induction_head_population128.jsonl

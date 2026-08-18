@@ -11,7 +11,7 @@ from collections.abc import Callable
 
 from optisearch.dsl.nodes import Node, count_nodes, iter_nodes  # noqa: F401 -- re-exported
 
-__all__ = ["iter_nodes", "count_nodes", "rebuild_with_children", "replace_nth_node"]
+__all__ = ["iter_nodes", "count_nodes", "rebuild_with_children", "replace_nth_node", "node_depth_at_index"]
 
 
 def rebuild_with_children(node: Node, new_children: list[Node]) -> Node:
@@ -38,3 +38,24 @@ def replace_nth_node(
         return replacer(node)
     new_children = [replace_nth_node(c, target_index, counter, replacer) for c in node.children()]
     return rebuild_with_children(node, new_children) if new_children else node
+
+
+def node_depth_at_index(node: Node, target_index: int, counter: list[int] | None = None, depth: int = 0) -> int:
+    """How deep (root = 0) the node at `target_index` (same pre-order
+    indexing as `replace_nth_node`) sits in `node`'s tree. Used by subtree
+    mutation (`evolution/mutation.py::_mutate_grow`) to compute how much
+    depth budget is left at a given position -- `max_genome_depth` bounds
+    the WHOLE tree, not each subtree independently, so regrowing a subtree
+    near the bottom must get a smaller depth allowance than regrowing one
+    near the root."""
+    if counter is None:
+        counter = [0]
+    idx = counter[0]
+    counter[0] += 1
+    if idx == target_index:
+        return depth
+    for child in node.children():
+        found = node_depth_at_index(child, target_index, counter, depth + 1)
+        if found is not None:
+            return found
+    return None  # unreachable if target_index < count_nodes(node), as callers guarantee

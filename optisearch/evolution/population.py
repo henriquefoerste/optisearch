@@ -3,13 +3,23 @@ sampled from a small primitive grammar.
 
 Randomly sampled genomes all share one fixed hyperparameter-key namespace
 (`STANDARD_HYPERPARAMS`) so that any `Const`/`Rsqrt`/`ClipNorm`/`Lerp`/
-`BiasCorrect` key reference is valid by construction -- mutation only ever
-perturbs the *values* in that shared namespace, never introduces new keys.
-Hand-encoded seed genomes (`library/known_optimizers.py`) intentionally use
-their own smaller, optimizer-specific hyperparameter sets; crossing a random
-genome's subtree into a seed can therefore reference a missing key, which is
-an expected, valid failure mode handled by `validate.py` + `evolution/loop.py`'s
+`BiasCorrect`/`Pow`/`DebiasWeight`/`Rectify` key reference is valid by
+construction -- mutation only ever perturbs the *values* in that shared
+namespace, never introduces new keys. Hand-encoded seed genomes
+(`library/known_optimizers.py`) intentionally use their own smaller,
+optimizer-specific hyperparameter sets; crossing a random genome's subtree
+into a seed can therefore reference a missing key, which is an expected,
+valid failure mode handled by `validate.py` + `evolution/loop.py`'s
 validate-and-retry contract, not by this module.
+
+Every `dsl/nodes.py` primitive is reachable from this grammar (`sample_leaf`
+covers every 0-Node-child primitive -- including the "keyed leaves"
+`DebiasWeight`/`Rectify`, which take hyperparameter keys but no Node operand
+-- `sample_unary`/`sample_ternary` cover every 1- and 3-Node-child
+primitive, `sample_binary` covers every 2-Node-child one); a primitive that
+only ever appears via a seed genome (never freshly synthesized, and only
+reachable via crossover/mutation targeting an *existing* instance of it) is
+a gap worth closing here, not a deliberate restriction.
 """
 
 from __future__ import annotations
@@ -18,24 +28,34 @@ import random
 
 from optisearch.dsl.genome import OptimizerGenome
 from optisearch.dsl.nodes import (
+    LR,
     Abs,
     Add,
     BiasCorrect,
     Centralize,
+    Clamp,
     ClipNorm,
     Const,
+    DebiasWeight,
     Div,
     Grad,
     Lerp,
     Max,
+    Mean,
+    Min,
     Mul,
     Neg,
     Node,
+    Norm,
+    Param,
+    Pow,
+    Rectify,
     Rsqrt,
     Sign,
     Sqrt,
     Square,
     StateRef,
+    StepValue,
     Sub,
 )
 from optisearch.dsl.validate import validate_genome
@@ -49,21 +69,32 @@ STANDARD_HYPERPARAMS: dict[str, float] = {
     "one": 1.0,
     "max_norm": 1.0,
     "weight_decay": 0.0,
+    "exponent": 1.0,  # Pow's exponent -- starts at identity (x**1 == x)
+    "threshold": 5.0,  # Rectify's n_sma_threshold, RAdam's paper default
 }
 
 STATE_POOL = ("m", "v")
 WEIGHT_DECAY_MODES = ("none", "coupled", "decoupled")
 
-_UNARY_SIMPLE = (Sign, Abs, Sqrt, Square, Neg, Centralize)
-_UNARY_KEYED = ((Rsqrt, "eps"), (ClipNorm, "max_norm"), (BiasCorrect, "beta1"))
-_BINARY_SIMPLE = (Add, Sub, Mul, Div, Max)
+_UNARY_SIMPLE = (Sign, Abs, Sqrt, Square, Neg, Centralize, Norm, Mean)
+_UNARY_KEYED = ((Rsqrt, "eps"), (ClipNorm, "max_norm"), (BiasCorrect, "beta1"), (Pow, "exponent"))
+_BINARY_SIMPLE = (Add, Sub, Mul, Div, Max, Min)
 _BETA_KEYS = ("beta1", "beta2", "mu")
 
 
 def sample_leaf(rng: random.Random, state_names) -> Node:
-    options: list[Node] = [Grad()]
+    options: list[Node] = [Grad(), Param(), LR(), StepValue()]
     options += [StateRef(name) for name in state_names]
     options += [Const(key) for key in STANDARD_HYPERPARAMS]
+    # "Keyed leaves": no Node-typed operand, but not a bare value lookup
+    # either -- both compute a step/beta-dependent scalar. `children()`
+    # reports arity 0 for these too (only Node-typed fields count), so
+    # `_swap_same_arity` in evolution/mutation.py already treats them as
+    # same-arity swap targets for one another and for Grad/StateRef/Const;
+    # this is what lets them be freshly SYNTHESIZED as well, not just
+    # survive as a mutation target once already present from a seed genome.
+    options += [DebiasWeight(key) for key in _BETA_KEYS]
+    options += [Rectify(key, "threshold") for key in _BETA_KEYS]
     return rng.choice(options)
 
 
@@ -80,10 +111,35 @@ def sample_binary(rng: random.Random, a: Node, b: Node) -> Node:
     return Lerp(rng.choice(_BETA_KEYS), a, b)
 
 
+def sample_ternary(rng: random.Random, x: Node, lo: Node, hi: Node) -> Node:
+    """`Clamp` is currently the only 3-ary primitive, so there's no `rng`
+    choice to make yet -- this exists (rather than inlining `Clamp(...)` at
+    the one call site) so `_swap_same_arity` in `evolution/mutation.py` has
+    a uniform `sample_leaf`/`sample_unary`/`sample_binary`/`sample_ternary`
+    family to dispatch on by arity, the same way a second ternary primitive
+    would slot in here later without `mutation.py` changing at all."""
+    return Clamp(x, lo, hi)
+
+
 def random_tree(rng: random.Random, state_names, max_depth: int) -> Node:
-    if max_depth <= 1 or rng.random() < 0.35:
+    if max_depth <= 1:
         return sample_leaf(rng, state_names)
-    if rng.random() < 0.5:
+    roll = rng.random()
+    if roll < 0.35:
+        return sample_leaf(rng, state_names)
+    # Ternary (Clamp) needs 3 full subtrees, not 2 -- kept a minority share
+    # (10%, carved out of what would otherwise be the unary share) and
+    # gated on having depth budget left for all three children, so it
+    # doesn't dominate tree size/blow past max_depth the way giving it
+    # equal weight with unary/binary would.
+    if max_depth > 2 and roll < 0.45:
+        return sample_ternary(
+            rng,
+            random_tree(rng, state_names, max_depth - 1),
+            random_tree(rng, state_names, max_depth - 1),
+            random_tree(rng, state_names, max_depth - 1),
+        )
+    if roll < 0.675:
         return sample_unary(rng, random_tree(rng, state_names, max_depth - 1))
     return sample_binary(
         rng,
