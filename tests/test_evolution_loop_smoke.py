@@ -72,6 +72,15 @@ def test_immigrants_are_injected_every_generation(tmp_path):
         device="cpu",
         elite_count=1,
         immigrant_count=3,
+        # Only ~25% of random_genome()'s own draws at the default
+        # max_genome_depth=4 reach Grad() (validate.py's gradient-reachability
+        # check, added after a seedless island's top genome after 120
+        # generations turned out to be fully gradient-independent) -- at the
+        # default max_operator_attempts=5, sample_random_genome() has a ~24%
+        # chance of exhausting every attempt and returning None for a given
+        # immigrant slot, which this test's exact-count assertion below would
+        # then flake on. 30 attempts pushes that down to ~0.02%.
+        max_operator_attempts=30,
         rng_seed=1,
     )
     loop = EvolutionLoop(task, RandomMutation(), RandomCrossover(), recorder, config)

@@ -16,7 +16,7 @@ import torch
 
 from optisearch.dsl.compiler import compile
 from optisearch.dsl.genome import OptimizerGenome
-from optisearch.dsl.nodes import StateRef, iter_nodes, tree_depth
+from optisearch.dsl.nodes import Grad, StateRef, iter_nodes, tree_depth
 
 DEFAULT_MAX_DEPTH = 12
 DEFAULT_DRY_RUN_SHAPE = (4, 4)
@@ -64,6 +64,60 @@ def _validate_static(genome: OptimizerGenome, max_depth: int) -> ValidationResul
                             f"{root_name}: {type(node).__name__} references hyperparam "
                             f"{key!r} not in genome.hyperparams",
                         )
+    return ValidationResult(True)
+
+
+def _reachable_from_update(genome: OptimizerGenome):
+    """`direction_expr`/`scale_expr` and everything reachable from them by
+    following a `StateRef` into the `state_defs` entry it names,
+    transitively. A `state_defs` entry that's never read back from
+    `direction`/`scale` -- even indirectly through another state buffer --
+    has ZERO effect on the compiled update: `compiler.py` always computes
+    and commits every `state_defs` entry every step regardless of whether
+    anything reads it, so a buffer nothing points to is dead code, not part
+    of "the update" in any behavioral sense. `visited` guards against a
+    `state_defs` reference cycle (e.g. "v" referencing "m" which
+    references "v")."""
+    visited: set[str] = set()
+
+    def walk(node):
+        for n in iter_nodes(node):
+            yield n
+            if isinstance(n, StateRef) and n.name in genome.state_defs and n.name not in visited:
+                visited.add(n.name)
+                yield from walk(genome.state_defs[n.name])
+
+    yield from walk(genome.direction_expr)
+    yield from walk(genome.scale_expr)
+
+
+def _validate_uses_grad(genome: OptimizerGenome) -> ValidationResult:
+    """A genome whose compiled update never actually depends on `Grad()`
+    isn't a malformed instance of a working idea (that's what
+    `_validate_static`/`_validate_dry_run` catch) -- it isn't gradient-based
+    optimization at all, e.g. a genome whose `direction_expr`/`scale_expr`
+    reduced (via mutation/crossover, most often in a seedless population
+    with no known-optimizer seed to anchor it) to `Const`/`DebiasWeight`/
+    `Param`-only expressions with no dependence on the data whatsoever.
+    Such a genome can never diverge -- nothing about its update depends on
+    the gradient -- so it's immune to every other validation check AND the
+    fitness function's divergence penalty alike, letting it quietly
+    outcompete genuinely gradient-based candidates (which are simply harder
+    to get numerically right) by default rather than on merit. Confirmed in
+    practice: a seedless island's top-10-by-fitness genome after 120
+    generations was exactly this (`direction_expr=Const("max_norm")`),
+    tied in fitness with the best genome that actually reached `Grad()`
+    anywhere in 3840 evaluations.
+
+    Deliberately a WEAK/permissive check -- structural reachability only,
+    not "how much the gradient actually influences the output" -- so it
+    rules out only total gradient-independence; how much a genome should
+    lean on the gradient (a tiny vs. large coefficient, e.g.) is a matter
+    of quality, left entirely to ordinary fitness-driven selection."""
+    if not any(isinstance(n, Grad) for n in _reachable_from_update(genome)):
+        return ValidationResult(
+            False, "direction_expr/scale_expr never reach a Grad() node (gradient-independent update)"
+        )
     return ValidationResult(True)
 
 
@@ -118,4 +172,7 @@ def validate_genome(
     static_result = _validate_static(genome, max_depth)
     if not static_result:
         return static_result
+    grad_result = _validate_uses_grad(genome)
+    if not grad_result:
+        return grad_result
     return _validate_dry_run(genome, dry_run_shape, dry_run_steps, grad_seed, magnitude_bound, lr)

@@ -1,7 +1,7 @@
 import pytest
 
 from optisearch.dsl.genome import OptimizerGenome
-from optisearch.dsl.nodes import Const, Grad, Lerp, StateRef
+from optisearch.dsl.nodes import Const, DebiasWeight, Grad, Lerp, Param, StateRef
 from optisearch.dsl.validate import validate_genome
 from optisearch.library import known_optimizers as lib
 
@@ -40,6 +40,62 @@ def test_undefined_hyperparam_key_is_invalid():
     result = validate_genome(genome)
     assert not result.valid
     assert "missing_key" in result.reason
+
+
+def test_gradient_independent_update_is_invalid():
+    # Regression test: a seedless island's top-fitness genome after 120
+    # generations was exactly this shape -- direction_expr a bare Const,
+    # scale_expr a step-only DebiasWeight, an unread state buffer -- and it
+    # tied the best genome that actually reached Grad() in 3840 evaluations,
+    # because an update that never depends on the gradient can never
+    # diverge and so is immune to the fitness function's divergence penalty.
+    genome = OptimizerGenome(
+        name="gradient-blind",
+        state_defs={"m": Const("exponent")},
+        direction_expr=Const("max_norm"),
+        scale_expr=DebiasWeight("beta1"),
+        hyperparams={"max_norm": 1.3, "beta1": 0.9999, "exponent": 1.0},
+    )
+    result = validate_genome(genome)
+    assert not result.valid
+    assert "Grad" in result.reason
+
+
+def test_dead_state_buffer_referencing_grad_is_still_gradient_independent():
+    # A state_defs entry that computes something from Grad() but is never
+    # read back from direction_expr/scale_expr (even transitively through
+    # another state buffer) has zero effect on the compiled update --
+    # compiler.py commits every state_defs entry every step regardless of
+    # whether anything reads it. This must be rejected exactly like the
+    # no-Grad-anywhere case above, not treated as "uses the gradient" just
+    # because the token appears somewhere in the genome.
+    genome = OptimizerGenome(
+        name="dead-grad-state",
+        state_defs={"m": Grad()},  # never referenced by direction/scale below
+        direction_expr=Param(),
+        scale_expr=Const("one"),
+        hyperparams={"one": 1.0},
+    )
+    result = validate_genome(genome)
+    assert not result.valid
+    assert "Grad" in result.reason
+
+
+def test_gradient_reachable_through_state_ref_chain_is_valid():
+    # The inverse of the dead-state-buffer case: Grad() sits inside "v",
+    # reached only by direction_expr -> StateRef("m") -> state_defs["m"] ->
+    # StateRef("v") -> state_defs["v"]. Must NOT be rejected -- the
+    # reachability walk has to follow StateRef transitively, not just one
+    # hop deep.
+    genome = OptimizerGenome(
+        name="grad-two-hops-deep",
+        state_defs={"m": StateRef("v"), "v": Lerp("beta", StateRef("v"), Grad())},
+        direction_expr=StateRef("m"),
+        scale_expr=Const("one"),
+        hyperparams={"beta": 0.9, "one": 1.0},
+    )
+    result = validate_genome(genome)
+    assert result.valid, result.reason
 
 
 def test_excessive_depth_is_invalid():
