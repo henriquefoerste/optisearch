@@ -1,0 +1,791 @@
+Traceback (most recent call last):
+  File "/mnt/data/optisearch/optisearch/evolution/loop.py", line 316, in run
+    scored = self._evaluate_generation(population, generation)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/evolution/loop.py", line 344, in _evaluate_generation
+    all_metrics = self._parallel_evaluator.evaluate_all(
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/fitness/parallel.py", line 97, in evaluate_all
+    return [f.result() for f in futures]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/fitness/parallel.py", line 97, in <listcomp>
+    return [f.result() for f in futures]
+            ^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/concurrent/futures/_base.py", line 451, in result
+    self._condition.wait(timeout)
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/threading.py", line 327, in wait
+    waiter.acquire()
+KeyboardInterrupt
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/mnt/data/optisearch/optisearch/cli.py", line 151, in <module>
+    main()
+  File "/mnt/data/optisearch/optisearch/cli.py", line 147, in main
+    run(args.config)
+  File "/mnt/data/optisearch/optisearch/cli.py", line 111, in run
+    final_population = loop.run()
+                       ^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/evolution/loop.py", line 336, in run
+    self._parallel_evaluator.close()
+Process SpawnProcess-1:
+  File "/mnt/data/optisearch/optisearch/fitness/parallel.py", line 100, in close
+    self._pool.shutdown(wait=True)
+Process SpawnProcess-3:
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/concurrent/futures/process.py", line 851, in shutdown
+    self._executor_manager_thread.join()
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/threading.py", line 1119, in join
+    self._wait_for_tstate_lock()
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/threading.py", line 1139, in _wait_for_tstate_lock
+    if lock.acquire(block, timeout):
+       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+KeyboardInterrupt
+Traceback (most recent call last):
+Traceback (most recent call last):
+Process SpawnProcess-4:
+Process SpawnProcess-5:
+Process SpawnProcess-8:
+Process SpawnProcess-2:
+Exception ignored in atexit callback: <bound method finalize._exitfunc of <class 'weakref.finalize'>>
+Traceback (most recent call last):
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/weakref.py", line 666, in _exitfunc
+    f()
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/weakref.py", line 590, in __call__
+    return info.func(*info.args, **(info.kwargs or {}))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/site-packages/torch/library.py", line 402, in _del_library
+    handle.destroy()
+Process SpawnProcess-6:
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/site-packages/torch/_library/utils.py", line 30, in destroy
+    self._on_destroy()
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/site-packages/torch/_library/fake_impl.py", line 67, in deregister_fake_class
+    self.lib._destroy()
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/site-packages/torch/library.py", line 368, in _destroy
+    self.m.reset()
+KeyboardInterrupt: 
+Traceback (most recent call last):
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/concurrent/futures/process.py", line 261, in _process_worker
+    r = call_item.fn(*call_item.args, **call_item.kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/fitness/parallel.py", line 66, in _worker_evaluate
+    return evaluate(genome, _worker_task, lr, seeds, epochs, max_wall_time_s, device)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/fitness/evaluator.py", line 210, in evaluate
+    per_seed = [
+               ^
+  File "/mnt/data/optisearch/optisearch/fitness/evaluator.py", line 211, in <listcomp>
+    evaluate_seed(genome, task, lr, seed, epochs, max_wall_time_s, device) for seed in seeds
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/fitness/evaluator.py", line 152, in evaluate_seed
+    optimizer.step()
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/site-packages/torch/optim/optimizer.py", line 487, in wrapper
+    out = func(*args, **kwargs)
+          ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/site-packages/torch/utils/_contextlib.py", line 116, in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/dsl/compiler.py", line 129, in step
+    direction = genome.direction_expr.eval(env)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/dsl/nodes.py", line 424, in eval
+    return beta * self.a.eval(env) + (1.0 - beta) * self.b.eval(env)
+                                                    ^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/dsl/nodes.py", line 178, in eval
+    return torch.as_tensor(
+           ^^^^^^^^^^^^^^^^
+KeyboardInterrupt
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/process.py", line 314, in _bootstrap
+    self.run()
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/process.py", line 108, in run
+    self._target(*self._args, **self._kwargs)
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/concurrent/futures/process.py", line 263, in _process_worker
+    exc = _ExceptionWithTraceback(e, e.__traceback__)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/concurrent/futures/process.py", line 131, in __init__
+    tb = ''.join(format_exception(type(exc), exc, tb))
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 140, in format_exception
+    return list(te.format(chain=chain))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 958, in format
+    yield from _ctx.emit(exc.stack.format())
+                         ^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 538, in format
+    formatted_frame = self.format_frame_summary(frame_summary)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 485, in format_frame_summary
+    anchors = _extract_caret_anchors_from_line_segment(code_segment)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 588, in _extract_caret_anchors_from_line_segment
+    tree = ast.parse(segment)
+           ^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/ast.py", line 50, in parse
+    return compile(source, filename, mode, flags,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+KeyboardInterrupt
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/process.py", line 317, in _bootstrap
+    util._exit_function()
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/util.py", line 363, in _exit_function
+    _run_finalizers()
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/util.py", line 294, in _run_finalizers
+    keys = [key for key in list(_finalizer_registry) if f(key)]
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+KeyboardInterrupt
+Traceback (most recent call last):
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/concurrent/futures/process.py", line 261, in _process_worker
+Traceback (most recent call last):
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/concurrent/futures/process.py", line 261, in _process_worker
+Traceback (most recent call last):
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/concurrent/futures/process.py", line 261, in _process_worker
+Traceback (most recent call last):
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/concurrent/futures/process.py", line 261, in _process_worker
+    r = call_item.fn(*call_item.args, **call_item.kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/fitness/parallel.py", line 66, in _worker_evaluate
+    return evaluate(genome, _worker_task, lr, seeds, epochs, max_wall_time_s, device)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/fitness/evaluator.py", line 210, in evaluate
+    per_seed = [
+               ^
+  File "/mnt/data/optisearch/optisearch/fitness/evaluator.py", line 211, in <listcomp>
+    evaluate_seed(genome, task, lr, seed, epochs, max_wall_time_s, device) for seed in seeds
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Traceback (most recent call last):
+  File "/mnt/data/optisearch/optisearch/fitness/evaluator.py", line 152, in evaluate_seed
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/concurrent/futures/process.py", line 261, in _process_worker
+    optimizer.step()
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/site-packages/torch/optim/optimizer.py", line 487, in wrapper
+    out = func(*args, **kwargs)
+          ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/site-packages/torch/utils/_contextlib.py", line 116, in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/dsl/compiler.py", line 129, in step
+    direction = genome.direction_expr.eval(env)
+    r = call_item.fn(*call_item.args, **call_item.kwargs)
+    r = call_item.fn(*call_item.args, **call_item.kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/fitness/parallel.py", line 66, in _worker_evaluate
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/fitness/parallel.py", line 66, in _worker_evaluate
+    return evaluate(genome, _worker_task, lr, seeds, epochs, max_wall_time_s, device)
+    return evaluate(genome, _worker_task, lr, seeds, epochs, max_wall_time_s, device)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/fitness/evaluator.py", line 210, in evaluate
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/fitness/evaluator.py", line 210, in evaluate
+    per_seed = [
+               ^
+  File "/mnt/data/optisearch/optisearch/fitness/evaluator.py", line 211, in <listcomp>
+    per_seed = [
+               ^
+  File "/mnt/data/optisearch/optisearch/fitness/evaluator.py", line 211, in <listcomp>
+    evaluate_seed(genome, task, lr, seed, epochs, max_wall_time_s, device) for seed in seeds
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    evaluate_seed(genome, task, lr, seed, epochs, max_wall_time_s, device) for seed in seeds
+  File "/mnt/data/optisearch/optisearch/fitness/evaluator.py", line 152, in evaluate_seed
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/fitness/evaluator.py", line 152, in evaluate_seed
+    optimizer.step()
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/site-packages/torch/optim/optimizer.py", line 487, in wrapper
+    optimizer.step()
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/site-packages/torch/optim/optimizer.py", line 487, in wrapper
+    out = func(*args, **kwargs)
+          ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/site-packages/torch/utils/_contextlib.py", line 116, in decorate_context
+    out = func(*args, **kwargs)
+    return func(*args, **kwargs)
+          ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/site-packages/torch/utils/_contextlib.py", line 116, in decorate_context
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/dsl/compiler.py", line 126, in step
+    r = call_item.fn(*call_item.args, **call_item.kwargs)
+    return func(*args, **kwargs)
+    r = call_item.fn(*call_item.args, **call_item.kwargs)
+    new_state_values = {
+                       ^
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/dsl/compiler.py", line 127, in <dictcomp>
+  File "/mnt/data/optisearch/optisearch/dsl/compiler.py", line 130, in step
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/fitness/parallel.py", line 66, in _worker_evaluate
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/fitness/parallel.py", line 66, in _worker_evaluate
+    name: expr.eval(env) for name, expr in genome.state_defs.items()
+    scale = genome.scale_expr.eval(env)
+    return evaluate(genome, _worker_task, lr, seeds, epochs, max_wall_time_s, device)
+    return evaluate(genome, _worker_task, lr, seeds, epochs, max_wall_time_s, device)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/fitness/evaluator.py", line 210, in evaluate
+    per_seed = [
+               ^
+  File "/mnt/data/optisearch/optisearch/fitness/evaluator.py", line 211, in <listcomp>
+    evaluate_seed(genome, task, lr, seed, epochs, max_wall_time_s, device) for seed in seeds
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/dsl/nodes.py", line 424, in eval
+    return beta * self.a.eval(env) + (1.0 - beta) * self.b.eval(env)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/fitness/evaluator.py", line 210, in evaluate
+    per_seed = [
+               ^
+  File "/mnt/data/optisearch/optisearch/fitness/evaluator.py", line 211, in <listcomp>
+    evaluate_seed(genome, task, lr, seed, epochs, max_wall_time_s, device) for seed in seeds
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/fitness/evaluator.py", line 152, in evaluate_seed
+    optimizer.step()
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/site-packages/torch/optim/optimizer.py", line 487, in wrapper
+    out = func(*args, **kwargs)
+          ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/site-packages/torch/utils/_contextlib.py", line 116, in decorate_context
+                                                    ^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/dsl/nodes.py", line 442, in eval
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/dsl/compiler.py", line 139, in step
+    value = self.inner.eval(env)
+    state[name].copy_(value)
+            ^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/dsl/nodes.py", line 381, in eval
+    return self.a.eval(env) / self.b.eval(env)
+                              ^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/dsl/nodes.py", line 338, in eval
+    return self.x.eval(env).clamp(min=self.lo.eval(env), max=self.hi.eval(env))
+                                      ^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/dsl/nodes.py", line 178, in eval
+          ^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/dsl/nodes.py", line 307, in eval
+    return torch.as_tensor(
+           ^^^^^^^^^^^^^^^^
+KeyboardInterrupt
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/process.py", line 314, in _bootstrap
+    return self.x.eval(env).mean()
+    self.run()
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/process.py", line 108, in run
+    self._target(*self._args, **self._kwargs)
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/concurrent/futures/process.py", line 263, in _process_worker
+    exc = _ExceptionWithTraceback(e, e.__traceback__)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/fitness/evaluator.py", line 146, in evaluate_seed
+    x, y = x.to(device), y.to(device)
+KeyboardInterrupt
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/process.py", line 314, in _bootstrap
+    self.run()
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/process.py", line 108, in run
+    self._target(*self._args, **self._kwargs)
+                         ^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/concurrent/futures/process.py", line 263, in _process_worker
+KeyboardInterrupt
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/process.py", line 314, in _bootstrap
+           ^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/dsl/nodes.py", line 395, in eval
+    exc = _ExceptionWithTraceback(e, e.__traceback__)
+    self.run()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/concurrent/futures/process.py", line 131, in __init__
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/process.py", line 108, in run
+    self._target(*self._args, **self._kwargs)
+    tb = ''.join(format_exception(type(exc), exc, tb))
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/concurrent/futures/process.py", line 263, in _process_worker
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 140, in format_exception
+    return list(te.format(chain=chain))
+    return torch.maximum(self.a.eval(env), self.b.eval(env))
+    exc = _ExceptionWithTraceback(e, e.__traceback__)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/dsl/nodes.py", line 178, in eval
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                         ^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/concurrent/futures/process.py", line 131, in __init__
+  File "/mnt/data/optisearch/optisearch/dsl/nodes.py", line 361, in eval
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/concurrent/futures/process.py", line 131, in __init__
+    tb = ''.join(format_exception(type(exc), exc, tb))
+    return torch.as_tensor(
+    tb = ''.join(format_exception(type(exc), exc, tb))
+           ^^^^^^^^^^^^^^^^
+KeyboardInterrupt
+
+During handling of the above exception, another exception occurred:
+
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Traceback (most recent call last):
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/process.py", line 314, in _bootstrap
+    return self.a.eval(env) - self.b.eval(env)
+           ^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/dsl/nodes.py", line 219, in eval
+    self.run()
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/process.py", line 108, in run
+    value = self.x.eval(env)
+            ^^^^^^^^^^^^^^^^
+    self._target(*self._args, **self._kwargs)
+  File "/mnt/data/optisearch/optisearch/dsl/nodes.py", line 424, in eval
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/concurrent/futures/process.py", line 263, in _process_worker
+    exc = _ExceptionWithTraceback(e, e.__traceback__)
+    return beta * self.a.eval(env) + (1.0 - beta) * self.b.eval(env)
+                  ^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/dsl/nodes.py", line 351, in eval
+    return self.a.eval(env) + self.b.eval(env)
+           ^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/dsl/nodes.py", line 424, in eval
+    return beta * self.a.eval(env) + (1.0 - beta) * self.b.eval(env)
+                                                    ^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/dsl/nodes.py", line 178, in eval
+    return torch.as_tensor(
+           ^^^^^^^^^^^^^^^^
+KeyboardInterrupt
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/process.py", line 314, in _bootstrap
+    self.run()
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/process.py", line 108, in run
+    self._target(*self._args, **self._kwargs)
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/concurrent/futures/process.py", line 263, in _process_worker
+    exc = _ExceptionWithTraceback(e, e.__traceback__)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/concurrent/futures/process.py", line 131, in __init__
+    tb = ''.join(format_exception(type(exc), exc, tb))
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 140, in format_exception
+    return list(te.format(chain=chain))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 916, in format
+    def format(self, *, chain=True, _ctx=None):
+
+KeyboardInterrupt
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/spawn.py", line 122, in spawn_main
+    exitcode = _main(fd, parent_sentinel)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/spawn.py", line 135, in _main
+    return self._bootstrap(parent_sentinel)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 958, in format
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 140, in format_exception
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    return list(te.format(chain=chain))
+    yield from _ctx.emit(exc.stack.format())
+                         ^^^^^^^^^^^^^^^^^^
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/concurrent/futures/process.py", line 131, in __init__
+    tb = ''.join(format_exception(type(exc), exc, tb))
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/process.py", line 330, in _bootstrap
+    traceback.print_exc()
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 180, in print_exc
+    print_exception(*sys.exc_info(), limit=limit, file=file, chain=chain)
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 125, in print_exception
+    te.print(file=file, chain=chain)
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 1021, in print
+    for line in self.format(chain=chain):
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 958, in format
+    yield from _ctx.emit(exc.stack.format())
+                         ^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 140, in format_exception
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 538, in format
+    return list(te.format(chain=chain))
+    formatted_frame = self.format_frame_summary(frame_summary)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 958, in format
+    yield from _ctx.emit(exc.stack.format())
+                         ^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 538, in format
+    formatted_frame = self.format_frame_summary(frame_summary)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 538, in format
+    formatted_frame = self.format_frame_summary(frame_summary)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 140, in format_exception
+    return list(te.format(chain=chain))
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 485, in format_frame_summary
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 484, in format_frame_summary
+    with suppress(Exception):
+    anchors = _extract_caret_anchors_from_line_segment(code_segment)
+         ^^^^^^^^^^^^^^^^^^^
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 485, in format_frame_summary
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 958, in format
+    anchors = _extract_caret_anchors_from_line_segment(code_segment)
+    yield from _ctx.emit(exc.stack.format())
+                         ^^^^^^^^^^^^^^^^^^
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 958, in format
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/contextlib.py", line 440, in __init__
+    yield from _ctx.emit(exc.stack.format())
+                         ^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 588, in _extract_caret_anchors_from_line_segment
+    tree = ast.parse(segment)
+           ^^^^^^^^^^^^^^^^^^
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 538, in format
+    formatted_frame = self.format_frame_summary(frame_summary)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 538, in format
+    formatted_frame = self.format_frame_summary(frame_summary)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    def __init__(self, *exceptions):
+
+KeyboardInterrupt
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 588, in _extract_caret_anchors_from_line_segment
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 485, in format_frame_summary
+    anchors = _extract_caret_anchors_from_line_segment(code_segment)
+    tree = ast.parse(segment)
+           ^^^^^^^^^^^^^^^^^^
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 485, in format_frame_summary
+    anchors = _extract_caret_anchors_from_line_segment(code_segment)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/ast.py", line 50, in parse
+    return compile(source, filename, mode, flags,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+KeyboardInterrupt
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/spawn.py", line 122, in spawn_main
+    exitcode = _main(fd, parent_sentinel)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/spawn.py", line 135, in _main
+    return self._bootstrap(parent_sentinel)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 588, in _extract_caret_anchors_from_line_segment
+    tree = ast.parse(segment)
+           ^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 588, in _extract_caret_anchors_from_line_segment
+    tree = ast.parse(segment)
+           ^^^^^^^^^^^^^^^^^^
+Traceback (most recent call last):
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/concurrent/futures/process.py", line 261, in _process_worker
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/ast.py", line 50, in parse
+    return compile(source, filename, mode, flags,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+KeyboardInterrupt
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/spawn.py", line 122, in spawn_main
+    exitcode = _main(fd, parent_sentinel)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/spawn.py", line 135, in _main
+    return self._bootstrap(parent_sentinel)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/process.py", line 330, in _bootstrap
+    traceback.print_exc()
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 180, in print_exc
+    print_exception(*sys.exc_info(), limit=limit, file=file, chain=chain)
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 124, in print_exception
+    te = TracebackException(type(value), value, tb, limit=limit, compact=True)
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 728, in __init__
+    self.stack = StackSummary._extract_from_extended_frame_gen(
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 413, in _extract_from_extended_frame_gen
+    for f, (lineno, end_lineno, colno, end_colno) in frame_gen:
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 350, in _walk_tb_with_full_positions
+    positions = _get_code_position(tb.tb_frame.f_code, tb.tb_lasti)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 363, in _get_code_position
+    positions_gen = code.co_positions()
+                    ^^^^^^^^^^^^^^^^^^^
+KeyboardInterrupt
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/ast.py", line 50, in parse
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/process.py", line 329, in _bootstrap
+    return compile(source, filename, mode, flags,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+KeyboardInterrupt
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/spawn.py", line 122, in spawn_main
+    sys.stderr.write('Process %s:\n' % self.name)
+KeyboardInterrupt
+    exitcode = _main(fd, parent_sentinel)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/spawn.py", line 135, in _main
+    return self._bootstrap(parent_sentinel)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/ast.py", line 50, in parse
+    return compile(source, filename, mode, flags,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+KeyboardInterrupt
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/spawn.py", line 122, in spawn_main
+    exitcode = _main(fd, parent_sentinel)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/spawn.py", line 135, in _main
+    return self._bootstrap(parent_sentinel)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/process.py", line 330, in _bootstrap
+    traceback.print_exc()
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 180, in print_exc
+    print_exception(*sys.exc_info(), limit=limit, file=file, chain=chain)
+                     ^^^^^^^^^^^^^^
+KeyboardInterrupt
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/process.py", line 329, in _bootstrap
+    r = call_item.fn(*call_item.args, **call_item.kwargs)
+    sys.stderr.write('Process %s:\n' % self.name)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+KeyboardInterrupt
+  File "/mnt/data/optisearch/optisearch/fitness/parallel.py", line 66, in _worker_evaluate
+    return evaluate(genome, _worker_task, lr, seeds, epochs, max_wall_time_s, device)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/fitness/evaluator.py", line 210, in evaluate
+    per_seed = [
+               ^
+  File "/mnt/data/optisearch/optisearch/fitness/evaluator.py", line 211, in <listcomp>
+    evaluate_seed(genome, task, lr, seed, epochs, max_wall_time_s, device) for seed in seeds
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/fitness/evaluator.py", line 152, in evaluate_seed
+    optimizer.step()
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/site-packages/torch/optim/optimizer.py", line 487, in wrapper
+    out = func(*args, **kwargs)
+          ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/site-packages/torch/utils/_contextlib.py", line 116, in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/dsl/compiler.py", line 130, in step
+    scale = genome.scale_expr.eval(env)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/dsl/nodes.py", line 361, in eval
+    return self.a.eval(env) - self.b.eval(env)
+                              ^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/dsl/nodes.py", line 338, in eval
+    return self.x.eval(env).clamp(min=self.lo.eval(env), max=self.hi.eval(env))
+                                                             ^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/dsl/nodes.py", line 371, in eval
+    return self.a.eval(env) * self.b.eval(env)
+                              ^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/dsl/nodes.py", line 395, in eval
+    return torch.maximum(self.a.eval(env), self.b.eval(env))
+                                           ^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/dsl/nodes.py", line 498, in eval
+    return torch.as_tensor(rt, dtype=env.grad.dtype, device=env.grad.device)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+KeyboardInterrupt
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/process.py", line 314, in _bootstrap
+    self.run()
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/process.py", line 108, in run
+    self._target(*self._args, **self._kwargs)
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/concurrent/futures/process.py", line 263, in _process_worker
+    exc = _ExceptionWithTraceback(e, e.__traceback__)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/concurrent/futures/process.py", line 131, in __init__
+    tb = ''.join(format_exception(type(exc), exc, tb))
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 140, in format_exception
+    return list(te.format(chain=chain))
+Traceback (most recent call last):
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/concurrent/futures/process.py", line 261, in _process_worker
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 958, in format
+    yield from _ctx.emit(exc.stack.format())
+                         ^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 538, in format
+    formatted_frame = self.format_frame_summary(frame_summary)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 485, in format_frame_summary
+    anchors = _extract_caret_anchors_from_line_segment(code_segment)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    r = call_item.fn(*call_item.args, **call_item.kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/fitness/parallel.py", line 66, in _worker_evaluate
+    return evaluate(genome, _worker_task, lr, seeds, epochs, max_wall_time_s, device)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/fitness/evaluator.py", line 210, in evaluate
+    per_seed = [
+               ^
+  File "/mnt/data/optisearch/optisearch/fitness/evaluator.py", line 211, in <listcomp>
+    evaluate_seed(genome, task, lr, seed, epochs, max_wall_time_s, device) for seed in seeds
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/fitness/evaluator.py", line 166, in evaluate_seed
+    last_val_acc, last_val_loss = _val_metrics(model, task, loss_fn, device)
+                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/site-packages/torch/utils/_contextlib.py", line 116, in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/fitness/evaluator.py", line 73, in _val_metrics
+    logits = model(x)
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 588, in _extract_caret_anchors_from_line_segment
+    tree = ast.parse(segment)
+           ^^^^^^^^^^^^^^^^^^
+             ^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/site-packages/torch/nn/modules/module.py", line 1736, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/site-packages/torch/nn/modules/module.py", line 1747, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/fitness/tasks.py", line 215, in forward
+    h = block(h)
+        ^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/site-packages/torch/nn/modules/module.py", line 1736, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/site-packages/torch/nn/modules/module.py", line 1747, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/optisearch/optisearch/fitness/tasks.py", line 177, in forward
+    x = x + self.attn(self.ln1(x))
+                      ^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/site-packages/torch/nn/modules/module.py", line 1736, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/site-packages/torch/nn/modules/module.py", line 1747, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/site-packages/torch/nn/modules/normalization.py", line 217, in forward
+    return F.layer_norm(
+           ^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/site-packages/torch/nn/functional.py", line 2900, in layer_norm
+    return torch.layer_norm(
+           ^^^^^^^^^^^^^^^^^
+KeyboardInterrupt
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/process.py", line 314, in _bootstrap
+    self.run()
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/process.py", line 108, in run
+    self._target(*self._args, **self._kwargs)
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/concurrent/futures/process.py", line 263, in _process_worker
+    exc = _ExceptionWithTraceback(e, e.__traceback__)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/concurrent/futures/process.py", line 131, in __init__
+    tb = ''.join(format_exception(type(exc), exc, tb))
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/ast.py", line 50, in parse
+    return compile(source, filename, mode, flags,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+KeyboardInterrupt
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/spawn.py", line 122, in spawn_main
+    exitcode = _main(fd, parent_sentinel)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/spawn.py", line 135, in _main
+    return self._bootstrap(parent_sentinel)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 140, in format_exception
+    return list(te.format(chain=chain))
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/process.py", line 329, in _bootstrap
+    sys.stderr.write('Process %s:\n' % self.name)
+                                       ^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/process.py", line 189, in name
+    @property
+
+KeyboardInterrupt
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 958, in format
+    yield from _ctx.emit(exc.stack.format())
+                         ^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 538, in format
+    formatted_frame = self.format_frame_summary(frame_summary)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 485, in format_frame_summary
+    anchors = _extract_caret_anchors_from_line_segment(code_segment)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 588, in _extract_caret_anchors_from_line_segment
+    tree = ast.parse(segment)
+           ^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/ast.py", line 33, in parse
+    def parse(source, filename='<unknown>', mode='exec', *,
+    
+KeyboardInterrupt
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/spawn.py", line 122, in spawn_main
+    exitcode = _main(fd, parent_sentinel)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/spawn.py", line 135, in _main
+    return self._bootstrap(parent_sentinel)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/process.py", line 330, in _bootstrap
+    traceback.print_exc()
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 180, in print_exc
+    print_exception(*sys.exc_info(), limit=limit, file=file, chain=chain)
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 125, in print_exception
+    te.print(file=file, chain=chain)
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 1021, in print
+    for line in self.format(chain=chain):
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 958, in format
+    yield from _ctx.emit(exc.stack.format())
+                         ^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 538, in format
+    formatted_frame = self.format_frame_summary(frame_summary)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 485, in format_frame_summary
+    anchors = _extract_caret_anchors_from_line_segment(code_segment)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/traceback.py", line 588, in _extract_caret_anchors_from_line_segment
+    tree = ast.parse(segment)
+           ^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/ast.py", line 50, in parse
+    return compile(source, filename, mode, flags,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+KeyboardInterrupt
+Exception ignored in atexit callback: <function _exit_function at 0x7b96825f1080>
+Traceback (most recent call last):
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/util.py", line 360, in _exit_function
+    p.join()
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/process.py", line 149, in join
+    res = self._popen.wait(timeout)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/popen_fork.py", line 43, in wait
+    return self.poll(os.WNOHANG if timeout == 0.0 else 0)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/henrique/miniconda3/envs/ML_experiments/lib/python3.11/multiprocessing/popen_fork.py", line 27, in poll
+    pid, sts = os.waitpid(self.pid, flag)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+KeyboardInterrupt: 
