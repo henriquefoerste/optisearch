@@ -43,8 +43,10 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import multiprocessing
 import random
 import time
+from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -57,6 +59,9 @@ from optisearch.evolution.population import sample_random_genome, seed_genomes
 from optisearch.fitness.objective import DEFAULT_WEIGHTS, ObjectiveWeights
 from optisearch.library import known_optimizers as lib
 from optisearch.telemetry.recorder import Recorder
+
+_DEFAULT_MUTATION_PATH = "optisearch.evolution.mutation:RandomMutation"
+_DEFAULT_CROSSOVER_PATH = "optisearch.evolution.crossover:RandomCrossover"
 
 # `ALL_FACTORIES`' own keys, plus the one seed `seed_genomes()` adds that
 # isn't a distinct ALL_FACTORIES entry (the nesterov variant of the same
@@ -271,6 +276,64 @@ def _run_phase(
     return final_population
 
 
+def _run_island_subprocess(
+    *,
+    cfg: dict,
+    mutation_path: str,
+    crossover_path: str,
+    evo_cfg: EvolutionConfig,
+    telemetry_path: str,
+    seed_population_dicts: list[dict],
+    seed_operator_label: str,
+    phase_label: str,
+    raw_config_for_meta: dict,
+) -> list[dict]:
+    """`--parallel`'s per-island entry point, run inside its own OS process
+    (see `main()`'s `ProcessPoolExecutor`). Must be a top-level function
+    (not a closure) to be picklable by `multiprocessing`, and every
+    argument must be picklable too -- which is why this takes the raw `cfg`
+    dict + operator dotted-path STRINGS and rebuilds `task`/`mutation_op`/
+    `crossover_op` locally, exactly like `fitness/parallel.py`'s
+    `_worker_init` rebuilds its own task from `(task_type, task_kwargs)`
+    rather than receiving a live `ProxyTask` (several task factories close
+    over a lambda `model_fn`, which plain `pickle` can't serialize).
+    `EvolutionConfig`/`ObjectiveWeights` themselves ARE plain, lambda-free
+    dataclasses and cross the process boundary with no special handling.
+
+    Returns plain dicts (`OptimizerGenome.to_dict()` + the rest of
+    `Individual`'s fields) rather than `Individual`/`OptimizerGenome`
+    objects -- not strictly required (those are picklable too), but keeps
+    the boundary consistent with how every other cross-process handoff in
+    this codebase already works."""
+    task = _build_task(cfg)
+    task_spec = (cfg["task"]["type"], cfg["task"].get("kwargs", {}))
+    mutation_op = _resolve_operator(mutation_path)
+    crossover_op = _resolve_operator(crossover_path)
+    seed_population = [OptimizerGenome.from_dict(d) for d in seed_population_dicts]
+
+    final_pop = _run_phase(
+        task=task,
+        task_spec=task_spec,
+        mutation_op=mutation_op,
+        crossover_op=crossover_op,
+        evo_cfg=evo_cfg,
+        telemetry_path=Path(telemetry_path),
+        seed_population=seed_population,
+        seed_operator_label=seed_operator_label,
+        phase_label=phase_label,
+        raw_config_for_meta=raw_config_for_meta,
+    )
+    return [
+        {
+            "genome": ind.genome.to_dict(),
+            "parent_ids": ind.parent_ids,
+            "operator_applied": ind.operator_applied,
+            "candidate_id": ind.candidate_id,
+        }
+        for ind in final_pop
+    ]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--config", required=True, help="Base experiment YAML (same schema as optisearch.cli)")
@@ -326,6 +389,21 @@ def main() -> None:
     parser.add_argument("--rng-seed-base", type=int, default=None, help="Defaults to the base config's rng_seed")
     parser.add_argument("--tag", default=None, help="Defaults to the base config's task_tier + '_islands'")
     parser.add_argument("--out-dir", default="experiments/runs")
+    parser.add_argument(
+        "--parallel",
+        action="store_true",
+        help="Run all islands CONCURRENTLY (one OS process per island, via ProcessPoolExecutor with the "
+        "'spawn' start method -- same CUDA-safety approach as fitness/parallel.py's ParallelEvaluator) "
+        "instead of one after another. Each island's own EvolutionLoop still spawns its OWN nested pool "
+        "of `evolution.num_workers` training workers when that's >1 in the base config, so total "
+        "concurrent processes = num_islands x num_workers -- printed below before anything starts. Worth "
+        "it mainly when GPU compute has headroom beyond one island's worker pool (this task's tiny models "
+        "rarely saturate a big GPU's real FLOPs even at 'nvidia-smi shows 99% utilization', since that "
+        "metric means 'some kernel was running', not 'using full occupancy' -- see run_validation's docs). "
+        "The merge phase always runs after, never in parallel with the islands (it needs all of them done "
+        "first). Output from different islands will interleave in the terminal -- every line is already "
+        "prefixed with its phase label so it stays attributable.",
+    )
     args = parser.parse_args()
 
     raw_text = Path(args.config).read_text()
@@ -333,10 +411,12 @@ def main() -> None:
     base_evo_cfg = dict(cfg.get("evolution", {}))
     base_config_hash = _config_hash(raw_text)
 
+    mutation_path = cfg.get("operators", {}).get("mutation", _DEFAULT_MUTATION_PATH)
+    crossover_path = cfg.get("operators", {}).get("crossover", _DEFAULT_CROSSOVER_PATH)
     task = _build_task(cfg)
     task_spec = (cfg["task"]["type"], cfg["task"].get("kwargs", {}))
-    mutation_op = _resolve_operator(cfg.get("operators", {}).get("mutation", "optisearch.evolution.mutation:RandomMutation"))
-    crossover_op = _resolve_operator(cfg.get("operators", {}).get("crossover", "optisearch.evolution.crossover:RandomCrossover"))
+    mutation_op = _resolve_operator(mutation_path)
+    crossover_op = _resolve_operator(crossover_path)
 
     weights = ObjectiveWeights(**cfg["fitness_weights"]) if "fitness_weights" in cfg else DEFAULT_WEIGHTS
     if args.complexity_weight is not None:
@@ -378,8 +458,18 @@ def main() -> None:
           f"crossover_prob={args.merge_crossover_prob}")
     print(
         f"Total candidate evaluations: {total_evals} (islands: {total_island_evals}, merge: {total_merge_evals}). "
-        f"Rough ETA at this task/hardware's last observed rate: {eta_hours:.1f}h.\n"
+        f"Rough ETA at this task/hardware's last observed rate: {eta_hours:.1f}h "
+        f"({'sequential' if not args.parallel else 'divided across islands running in parallel, not multiplied'}).\n"
     )
+    if args.parallel:
+        workers_per_island = base_evo_cfg.get("num_workers", 1)
+        total_processes = args.num_islands * workers_per_island
+        print(
+            f"--parallel: {args.num_islands} islands running concurrently, each with its own "
+            f"num_workers={workers_per_island} training pool -> up to {total_processes} concurrent "
+            f"processes total. Lower evolution.num_workers in the config if that oversubscribes this "
+            f"machine's CPU cores or the GPU stops keeping up.\n"
+        )
 
     def make_evo_cfg(*, population_size, generations, rng_seed, checkpoint_path, task_tier, crossover_prob):
         c = dict(base_evo_cfg)
@@ -393,7 +483,10 @@ def main() -> None:
         c["config_hash"] = f"{base_config_hash}-{task_tier}"
         return EvolutionConfig(**c)
 
-    island_finalists: list[Individual] = []
+    # Build every island's parameters up front, identically whether they'll
+    # run sequentially or concurrently -- none of this touches CUDA or the
+    # task/operators, so it's cheap and safe to do entirely in this process.
+    island_jobs = []
     for i in range(args.num_islands):
         island_tier = f"{tag}_island{i}"
         evo_cfg = make_evo_cfg(
@@ -415,19 +508,66 @@ def main() -> None:
             max_attempts=evo_cfg.max_operator_attempts,
         )
         spec_label = island_seed_specs[i] or "none (pure random)"
-        final_pop = _run_phase(
-            task=task,
-            task_spec=task_spec,
-            mutation_op=mutation_op,
-            crossover_op=crossover_op,
-            evo_cfg=evo_cfg,
-            telemetry_path=out_dir / f"{island_tier}.jsonl",
-            seed_population=seed_population,
-            seed_operator_label="seed",
-            phase_label=f"island {i} [{spec_label}]",
-            raw_config_for_meta={**cfg, "_island_script_args": vars(args), "_island_index": i, "_island_seeds": spec_label},
+        island_jobs.append(
+            dict(
+                evo_cfg=evo_cfg,
+                telemetry_path=out_dir / f"{island_tier}.jsonl",
+                seed_population=seed_population,
+                phase_label=f"island {i} [{spec_label}]",
+                raw_config_for_meta={
+                    **cfg,
+                    "_island_script_args": vars(args),
+                    "_island_index": i,
+                    "_island_seeds": spec_label,
+                },
+            )
         )
-        island_finalists.extend(final_pop)
+
+    island_finalists: list[Individual] = []
+    if args.parallel:
+        with ProcessPoolExecutor(
+            max_workers=args.num_islands, mp_context=multiprocessing.get_context("spawn")
+        ) as pool:
+            futures = [
+                pool.submit(
+                    _run_island_subprocess,
+                    cfg=cfg,
+                    mutation_path=mutation_path,
+                    crossover_path=crossover_path,
+                    evo_cfg=job["evo_cfg"],
+                    telemetry_path=str(job["telemetry_path"]),
+                    seed_population_dicts=[g.to_dict() for g in job["seed_population"]],
+                    seed_operator_label="seed",
+                    phase_label=job["phase_label"],
+                    raw_config_for_meta=job["raw_config_for_meta"],
+                )
+                for job in island_jobs
+            ]
+            for future in futures:
+                for d in future.result():
+                    island_finalists.append(
+                        Individual(
+                            genome=OptimizerGenome.from_dict(d["genome"]),
+                            parent_ids=d["parent_ids"],
+                            operator_applied=d["operator_applied"],
+                            candidate_id=d["candidate_id"],
+                        )
+                    )
+    else:
+        for job in island_jobs:
+            final_pop = _run_phase(
+                task=task,
+                task_spec=task_spec,
+                mutation_op=mutation_op,
+                crossover_op=crossover_op,
+                evo_cfg=job["evo_cfg"],
+                telemetry_path=job["telemetry_path"],
+                seed_population=job["seed_population"],
+                seed_operator_label="seed",
+                phase_label=job["phase_label"],
+                raw_config_for_meta=job["raw_config_for_meta"],
+            )
+            island_finalists.extend(final_pop)
 
     merge_tier = f"{tag}_merged"
     merge_cfg = make_evo_cfg(
