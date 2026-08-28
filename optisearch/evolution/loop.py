@@ -24,15 +24,17 @@ import random
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import cast
 
 from optisearch.dsl.genome import OptimizerGenome
 from optisearch.dsl.nodes import count_nodes, tree_depth
-from optisearch.dsl.validate import validate_genome
+from optisearch.dsl.validate import DEFAULT_DRY_RUN_STEPS, validate_genome
 from optisearch.evolution.crossover import CrossoverOperator
+from optisearch.evolution.immigrant import ImmigrantGenerator, RandomImmigrantGenerator
 from optisearch.evolution.mutation import MutationOperator
-from optisearch.evolution.population import init_population, sample_random_genome
+from optisearch.evolution.population import init_population
 from optisearch.evolution.selection import elites, tournament_select
-from optisearch.fitness.evaluator import evaluate
+from optisearch.fitness.evaluator import CandidateMetrics, evaluate
 from optisearch.fitness.objective import DEFAULT_WEIGHTS, ObjectiveWeights, objective_vector, pareto_rank, scalarize
 from optisearch.fitness.parallel import ParallelEvaluator
 from optisearch.fitness.tasks import ProxyTask
@@ -68,6 +70,19 @@ class EvolutionConfig:
     num_workers: int = 1
     max_operator_attempts: int = 5
     max_genome_depth: int = 4
+    # How many synthetic-gradient steps `validate_genome`'s dry run takes
+    # before accepting a genome (see `dsl/validate.py::_validate_dry_run`).
+    # The module default (5) only catches the crudest, most immediate
+    # divergence; a genome whose instability only shows up after more
+    # optimizer steps passes validation and only blows up once the (much
+    # more expensive) real fitness evaluator trains it. Cost scales linearly
+    # with this and is negligible either way (milliseconds even at a few
+    # hundred steps, on a tiny synthetic tensor) compared to one real
+    # training run, so there's little reason not to raise it toward the
+    # experiment's real per-candidate step count when that's known -- see
+    # `tier2_llama_pretrain_search.yaml` for a worked example and the
+    # empirical check behind that number.
+    dry_run_steps: int = DEFAULT_DRY_RUN_STEPS
     task_tier: str = "tier1"
     config_hash: str = "unset"
     weights: ObjectiveWeights = dataclasses.field(default_factory=lambda: DEFAULT_WEIGHTS)
@@ -117,6 +132,8 @@ class EvolutionConfig:
             raise ValueError(f"max_operator_attempts must be > 0, got {self.max_operator_attempts}")
         if self.max_genome_depth <= 0:
             raise ValueError(f"max_genome_depth must be > 0, got {self.max_genome_depth}")
+        if self.dry_run_steps <= 0:
+            raise ValueError(f"dry_run_steps must be > 0, got {self.dry_run_steps}")
 
 
 @dataclasses.dataclass
@@ -133,6 +150,35 @@ def _genome_complexity(genome: OptimizerGenome) -> dict[str, int]:
         "node_count": sum(count_nodes(t) for t in trees),
         "tree_depth": max(tree_depth(t) for t in trees),
     }
+
+
+def _eval_cache_key(
+    genome: OptimizerGenome,
+    lr: float,
+    seeds: list[int],
+    epochs: int,
+    max_wall_time_s: float,
+    device: str,
+    task_identity: list,
+) -> str:
+    """`genome.fingerprint()` (everything that determines its trained
+    behavior -- see that method's docstring for why it's not
+    `genome.to_dict()` wholesale) plus everything else `evaluate()`'s result
+    depends on. Two `fingerprint()`-equal genomes -- e.g. a crossover child
+    that degenerates into an exact clone of one of its parents, see
+    `RandomCrossover`'s docstring for why that happens once a population
+    converges -- share a cache entry regardless of their `name`/`metadata`
+    lineage labels or which INERT hyperparameter values they happen to
+    carry."""
+    eval_payload = {
+        "lr": lr,
+        "seeds": list(seeds),
+        "epochs": epochs,
+        "max_wall_time_s": max_wall_time_s,
+        "device": device,
+        "task_identity": task_identity,
+    }
+    return genome.fingerprint() + "|" + json.dumps(eval_payload, sort_keys=True)
 
 
 # Bumped whenever the checkpoint payload shape changes; a checkpoint written
@@ -235,10 +281,16 @@ class EvolutionLoop:
         recorder: Recorder,
         config: EvolutionConfig,
         task_spec: tuple[str, dict] | None = None,
+        immigrant_op: ImmigrantGenerator | None = None,
     ):
         self.task = task
         self.mutation_op = mutation_op
         self.crossover_op = crossover_op
+        # Defaults to the original immigrant_count behavior (pure random
+        # genomes) -- `immigrant_op` is optional so every existing direct
+        # construction of `EvolutionLoop` (tests, this module's own history)
+        # keeps working unchanged.
+        self.immigrant_op = immigrant_op or RandomImmigrantGenerator()
         self.recorder = recorder
         self.config = config
         self.rng = random.Random(config.rng_seed)
@@ -260,7 +312,18 @@ class EvolutionLoop:
             "max_genome_depth": config.max_genome_depth,
             "mutation_op": f"{type(mutation_op).__module__}:{type(mutation_op).__qualname__}",
             "crossover_op": f"{type(crossover_op).__module__}:{type(crossover_op).__qualname__}",
+            "immigrant_op": f"{type(self.immigrant_op).__module__}:{type(self.immigrant_op).__qualname__}",
         }
+        # In-memory only (not persisted across a checkpoint resume): reuses
+        # a genome's already-computed `CandidateMetrics` instead of
+        # retraining it from scratch when the exact same genome (structure +
+        # hyperparameter VALUES, see `_eval_cache_key`) under the exact same
+        # lr/seeds/epochs/task shows up again -- guaranteed to happen for
+        # every elite every generation after the first (`_next_generation`
+        # clones them byte-identical), and empirically also happens via
+        # crossover once a population converges on one family (see
+        # `_eval_cache_key`'s docstring).
+        self._eval_cache: dict[str, CandidateMetrics] = {}
 
         self._parallel_evaluator: ParallelEvaluator | None = None
         if config.num_workers > 1:
@@ -301,7 +364,11 @@ class EvolutionLoop:
                 population = [
                     Individual(genome, parent_ids=[], operator_applied="seed")
                     for genome in init_population(
-                        self.rng, cfg.population_size, max_depth=cfg.max_genome_depth, lr=cfg.lr
+                        self.rng,
+                        cfg.population_size,
+                        max_depth=cfg.max_genome_depth,
+                        lr=cfg.lr,
+                        dry_run_steps=cfg.dry_run_steps,
                     )
                 ]
 
@@ -339,16 +406,34 @@ class EvolutionLoop:
         self, population: list[Individual], generation: int
     ) -> list[tuple[Individual, float]]:
         cfg = self.config
+        task_identity = cast(list, self._checkpoint_fingerprint["task_identity"])
+        keys = [
+            _eval_cache_key(ind.genome, cfg.lr, cfg.seeds, cfg.epochs, cfg.max_wall_time_s, cfg.device, task_identity)
+            for ind in population
+        ]
+        all_metrics: list[CandidateMetrics | None] = [self._eval_cache.get(k) for k in keys]
+        cache_hits = [m is not None for m in all_metrics]
 
-        if self._parallel_evaluator is not None:
-            all_metrics = self._parallel_evaluator.evaluate_all(
-                [ind.genome for ind in population], cfg.lr, cfg.seeds, cfg.epochs, cfg.max_wall_time_s, cfg.device
-            )
-        else:
-            all_metrics = [
-                evaluate(ind.genome, self.task, cfg.lr, cfg.seeds, cfg.epochs, cfg.max_wall_time_s, cfg.device)
-                for ind in population
-            ]
+        miss_indices = [i for i, hit in enumerate(cache_hits) if not hit]
+        if miss_indices:
+            miss_genomes = [population[i].genome for i in miss_indices]
+            if self._parallel_evaluator is not None:
+                miss_metrics = self._parallel_evaluator.evaluate_all(
+                    miss_genomes, cfg.lr, cfg.seeds, cfg.epochs, cfg.max_wall_time_s, cfg.device
+                )
+            else:
+                miss_metrics = [
+                    evaluate(genome, self.task, cfg.lr, cfg.seeds, cfg.epochs, cfg.max_wall_time_s, cfg.device)
+                    for genome in miss_genomes
+                ]
+            for i, metrics in zip(miss_indices, miss_metrics):
+                all_metrics[i] = metrics
+                self._eval_cache[keys[i]] = metrics
+        # Every slot is now filled, either from the cache or by the miss loop
+        # above -- a distinct name (not reassigning `all_metrics`), since
+        # mypy treats `list[T]` as invariant and won't narrow a variable's
+        # declared type via a same-name `cast` reassignment.
+        metrics_list = cast("list[CandidateMetrics]", all_metrics)
 
         complexities = [_genome_complexity(ind.genome) for ind in population]
         # Selection still uses the scalarized fitness (tournament/elitism need
@@ -358,12 +443,12 @@ class EvolutionLoop:
         # always `None` despite the docs describing multi-objective ranking.
         objective_vectors: list[tuple[float, ...]] = [
             objective_vector(metrics, complexity["node_count"])
-            for metrics, complexity in zip(all_metrics, complexities)
+            for metrics, complexity in zip(metrics_list, complexities)
         ]
         ranks = pareto_rank(objective_vectors)
 
         scored: list[tuple[Individual, float]] = []
-        for ind, metrics, complexity, rank in zip(population, all_metrics, complexities, ranks):
+        for ind, metrics, complexity, rank, cache_hit in zip(population, metrics_list, complexities, ranks, cache_hits):
             fitness = scalarize(metrics, complexity["node_count"], cfg.weights)
             scored.append((ind, fitness))
 
@@ -384,6 +469,7 @@ class EvolutionLoop:
                     program_complexity=complexity,
                     fitness_scalar=fitness,
                     pareto_rank=rank,
+                    cache_hit=cache_hit,
                 )
             )
         return scored
@@ -394,14 +480,22 @@ class EvolutionLoop:
         scored_pairs = [(ind.genome, fit) for ind, fit in scored]
 
         next_population = [
-            Individual(ind.genome.clone(), parent_ids=[ind.candidate_id], operator_applied="elite")
-            for ind in elites(scored, cfg.elite_count)
+            Individual(
+                genome.clone(), parent_ids=[ind_by_genome_id[id(genome)].candidate_id], operator_applied="elite"
+            )
+            for genome in elites(scored_pairs, cfg.elite_count)
         ]
 
         immigrant_slots = min(cfg.immigrant_count, cfg.population_size - len(next_population))
         for _ in range(immigrant_slots):
-            genome = sample_random_genome(
-                self.rng, max_depth=cfg.max_genome_depth, max_attempts=cfg.max_operator_attempts, lr=cfg.lr
+            genome = self.immigrant_op.generate(
+                self.rng,
+                context={
+                    "max_genome_depth": cfg.max_genome_depth,
+                    "max_operator_attempts": cfg.max_operator_attempts,
+                    "lr": cfg.lr,
+                    "dry_run_steps": cfg.dry_run_steps,
+                },
             )
             if genome is not None:
                 next_population.append(Individual(genome, parent_ids=[], operator_applied="immigrant"))
@@ -418,22 +512,63 @@ class EvolutionLoop:
     ) -> Individual:
         cfg = self.config
         for _attempt in range(cfg.max_operator_attempts):
-            if self.rng.random() < cfg.crossover_prob:
-                parent_a = tournament_select(scored_pairs, self.rng, k=cfg.tournament_k)
+            parent_a = tournament_select(scored_pairs, self.rng, k=cfg.tournament_k)
+            parent_b: OptimizerGenome | None = None
+            attempt_crossover = self.rng.random() < cfg.crossover_prob
+            if attempt_crossover:
                 parent_b = tournament_select(scored_pairs, self.rng, k=cfg.tournament_k)
-                child_genome = self.crossover_op.crossover(parent_a, parent_b, self.rng)
+                if parent_b.fingerprint() == parent_a.fingerprint():
+                    # Crossing a genome with an exact copy of itself -- common
+                    # once a population converges, since tournament selection
+                    # keeps re-picking whatever family is winning -- doesn't
+                    # hit `RandomCrossover`'s own same-topology retry (see its
+                    # docstring): splicing a full copy of one slot into a
+                    # DIFFERENT position of the identical tree still counts as
+                    # "changed" there, producing self-nested bloat like
+                    # `Sign(Sign(x))` (a no-op) rather than a rejected clone.
+                    # Mutating instead avoids generating that bloat at all.
+                    attempt_crossover = False
+
+            if attempt_crossover:
+                assert parent_b is not None  # set above whenever attempt_crossover is still True here
+                # Same context dict shape as the mutation call below -- added so an
+                # `LLMCrossoverOperator` can validate its own output at the
+                # experiment's real depth/lr budget before returning, instead of
+                # only finding out it produced something out-of-budget when this
+                # loop's own `validate_genome` call below rejects it. `RandomCrossover`
+                # doesn't read `context` today, so this is a no-op for it.
+                child_genome = self.crossover_op.crossover(
+                    parent_a,
+                    parent_b,
+                    self.rng,
+                    context={
+                        "max_genome_depth": cfg.max_genome_depth,
+                        "lr": cfg.lr,
+                        "dry_run_steps": cfg.dry_run_steps,
+                    },
+                )
                 parent_ids = [
                     ind_by_genome_id[id(parent_a)].candidate_id,
                     ind_by_genome_id[id(parent_b)].candidate_id,
                 ]
                 operator_name = "crossover"
+                clone_check_parents = [parent_a, parent_b]
             else:
-                parent = tournament_select(scored_pairs, self.rng, k=cfg.tournament_k)
                 child_genome = self.mutation_op.mutate(
-                    parent, self.rng, context={"max_genome_depth": cfg.max_genome_depth}
+                    parent_a, self.rng, context={"max_genome_depth": cfg.max_genome_depth}
                 )
-                parent_ids = [ind_by_genome_id[id(parent)].candidate_id]
+                parent_ids = [ind_by_genome_id[id(parent_a)].candidate_id]
                 operator_name = "mutation"
+                clone_check_parents = [parent_a]
+
+            # A child identical (architecture + hyperparameter values -- see
+            # `OptimizerGenome.fingerprint()`) to a parent it was supposedly
+            # derived FROM isn't a new candidate, just the same genome under a
+            # fancier lineage label. Treat it as a failed attempt (retried by
+            # this same loop, same as an invalid genome below) instead of
+            # recording it as a real "crossover"/"mutation" result.
+            if any(child_genome.fingerprint() == p.fingerprint() for p in clone_check_parents):
+                continue
 
             # `max_depth=cfg.max_genome_depth`, not validate.py's own
             # DEFAULT_MAX_DEPTH=12 -- without this, the config's depth
@@ -445,8 +580,10 @@ class EvolutionLoop:
             # whatever max_genome_depth the config actually asked for.
             # Likewise `lr=cfg.lr`, not validate.py's own default: a
             # candidate must pass its dry run at the SAME learning rate the
-            # fitness evaluator will actually train it at.
-            if validate_genome(child_genome, max_depth=cfg.max_genome_depth, lr=cfg.lr):
+            # fitness evaluator will actually train it at. Likewise
+            # `dry_run_steps=cfg.dry_run_steps` -- see `EvolutionConfig`'s
+            # docstring for that field.
+            if validate_genome(child_genome, max_depth=cfg.max_genome_depth, lr=cfg.lr, dry_run_steps=cfg.dry_run_steps):
                 return Individual(child_genome, parent_ids=parent_ids, operator_applied=operator_name)
 
         fallback = self.rng.choice([ind for ind, _ in scored])

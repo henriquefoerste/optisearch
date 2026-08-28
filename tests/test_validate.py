@@ -1,7 +1,7 @@
 import pytest
 
 from optisearch.dsl.genome import OptimizerGenome
-from optisearch.dsl.nodes import Const, DebiasWeight, Grad, Lerp, Param, StateRef
+from optisearch.dsl.nodes import Add, Const, DebiasWeight, Grad, Lerp, Mul, Param, Pow, StateRef, StepValue
 from optisearch.dsl.validate import validate_genome
 from optisearch.library import known_optimizers as lib
 
@@ -112,3 +112,29 @@ def test_excessive_depth_is_invalid():
     result = validate_genome(genome, max_depth=12)
     assert not result.valid
     assert "depth" in result.reason
+
+
+def test_dry_run_steps_catches_divergence_the_default_misses():
+    # A deliberately deterministic step**3 growth (StepValue -- see its own
+    # docstring -- doesn't depend on the dry run's random gradients at all),
+    # plus a numerically negligible Grad() term only so `_validate_uses_grad`
+    # doesn't reject it as gradient-independent. Passes comfortably at the
+    # module default (5 steps) and stays valid well past it, but the update
+    # magnitude eventually exceeds `DEFAULT_MAGNITUDE_BOUND` -- a genome the
+    # default dry run would happily hand to the (expensive) fitness
+    # evaluator. Regression test for the `dry_run_steps` param this session
+    # added to `validate_genome`'s callers -- see `EvolutionConfig.dry_run_steps`.
+    direction = Add(Mul(Const("tiny"), Grad()), Pow(exponent_key="exponent", x=StepValue()))
+    genome = OptimizerGenome(
+        name="step-growth",
+        state_defs={},
+        direction_expr=direction,
+        scale_expr=Const("one"),
+        hyperparams={"tiny": 1e-6, "exponent": 3.0, "one": 1.0},
+    )
+    short = validate_genome(genome, dry_run_steps=5)
+    assert short.valid, short.reason
+
+    long = validate_genome(genome, dry_run_steps=200)
+    assert not long.valid
+    assert "magnitude" in long.reason

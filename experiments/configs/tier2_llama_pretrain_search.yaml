@@ -1,0 +1,108 @@
+# Cheap-proxy version of tier2_llama_pretrain.yaml for actually RUNNING the
+# evolutionary search -- same 130M-class Llama architecture, same real
+# fineweb10B data, but a much smaller `chinchilla_multiplier` so each
+# candidate trains in MINUTES instead of hours. This is the same trick the
+# 0.15x default is itself already an instance of (a cheap proxy standing in
+# for a more expensive regime) taken further, specifically so the search
+# loop itself is affordable; `tier2_llama_pretrain.yaml`'s 0.15x is meant as
+# a higher-fidelity FINAL check you run once, by hand, on whatever genome
+# this search's population converges on -- not as part of the loop.
+#
+# `chinchilla_multiplier: 0.003` is a STARTING POINT, not a measured A100
+# number. A real end-to-end `evaluate_seed` run on an RTX 3060 (batch_size=4,
+# the largest that fits in 12GB for THIS pipeline -- note this is smaller
+# than the batch_size=16 below, sized for a 40GB A100) took ~25-26 minutes
+# for this multiplier's full token budget: real throughput was lower than a
+# pure-matmul benchmark would suggest, because `evaluator.py::evaluate_seed`
+# clones every parameter and computes an exact update norm EVERY step (for
+# telemetry's grad_norm/update_norm fields) -- real, non-negligible work at
+# 130M parameters, and a FIXED per-step cost independent of batch_size, so
+# it's a larger fraction of step time at small batch than it will be at
+# batch_size=16. Net effect: extrapolating to an A100 is genuinely uncertain
+# in BOTH directions (faster raw compute, but the same per-step fixed
+# overhead doesn't shrink with it) -- treat "a few minutes to ~15 minutes
+# per candidate" as the working assumption, not a committed number, and
+# time ONE real candidate on the actual A100 before trusting it. Time
+# scales LINEARLY in chinchilla_multiplier and in population_size *
+# generations, so after that first real run, rescale precisely:
+#
+#   new_multiplier = 0.003 * (target_seconds_per_candidate / observed_seconds_per_candidate)
+#
+# (observed_seconds_per_candidate = a `wall_time_s` entry in this run's
+# telemetry JSONL, or just wall-clock the first generation divided by
+# population_size).
+#
+# Needs `data/fineweb10B/` populated first -- see tier2_llama_pretrain.yaml's
+# header for the exact command.
+
+task:
+  type: llama_pretrain
+  kwargs:
+    data_dir: data/fineweb10B
+    seq_len: 1024
+    d_model: 768
+    n_layers: 13
+    n_heads: 12
+    ffn_dim: 2048
+    vocab_size: 50304
+    batch_size: 16  # same memory-safety reasoning as tier2_llama_pretrain.yaml -- don't raise without checking headroom
+    val_windows: 128  # smaller than the 0.15x config's 256 -- val cost should shrink with train cost too
+    chinchilla_multiplier: 0.003
+    seed: 0
+
+evolution:
+  population_size: 16
+  generations: 15
+  lr: 0.0006
+  seeds: [0]
+  epochs: 1
+  max_wall_time_s: 900.0  # 15min/candidate ceiling -- generous relative to the ~2-5min estimate above
+  device: cuda
+  tournament_k: 3
+  # ~30% of population_size (16), up from 2 -- previously each elite meant
+  # retraining the exact same genome from scratch every generation for
+  # nothing (`_next_generation` clones them byte-identical); `EvolutionLoop`
+  # now caches evaluated genomes in-run (`loop.py::_eval_cache_key`), so a
+  # carried-over elite is a cache hit, not a wasted Llama training run.
+  # Higher elitism trades some exploration for protecting more of each
+  # generation's best-known genomes from single-seed noise -- worth
+  # revisiting if the run converges too fast once you have a real
+  # per-candidate timing number.
+  elite_count: 5
+  immigrant_count: 3
+  crossover_prob: 0.4
+  num_workers: 1  # still GPU-bound at batch_size=16 -- see fitness/parallel.py's docstring for when >1 helps
+  max_operator_attempts: 5
+  max_genome_depth: 6
+  # Real per-candidate training is ~478 optimizer steps at this config's
+  # chinchilla_multiplier=0.003 (token_budget // seq_len // batch_size).
+  # validate_genome's dry run defaults to only 5 synthetic-gradient steps,
+  # which catches the crudest divergence but nothing that only shows up
+  # later -- an in-session empirical check generated ~1700 genomes that all
+  # passed at 5 steps, then re-ran the SAME deterministic synthetic dry run
+  # out to 600 steps: 2.9% failed somewhere in between (0% of the
+  # hand-crafted known-optimizer library, ~3% of freshly random/evolved
+  # genomes -- exactly what `immigrant_count`/`RandomCrossover` inject every
+  # generation), split ~66% caught by step 50 and ~98% by step 478. Set to
+  # match the real step count directly since the extra cost is negligible
+  # (milliseconds/genome on a tiny synthetic tensor) next to one real,
+  # several-minute Llama training run avoided.
+  dry_run_steps: 500
+  task_tier: tier2_llama_pretrain_search
+  rng_seed: 0
+
+operators:
+  mutation: "optisearch.evolution.mutation:RandomMutation"
+  crossover: "optisearch.evolution.crossover:RandomCrossover"
+  immigrant: "optisearch.evolution.immigrant:RandomImmigrantGenerator"
+  # To use the LLM-driven operators instead, see README.md's "LLM-driven
+  # operators" section for the OPTISEARCH_LLM_* env vars, then swap in:
+  #   crossover: "optisearch.evolution.crossover:LLMCrossoverOperator"
+  #   immigrant: "optisearch.evolution.immigrant:LLMImmigrantGenerator"
+
+fitness_weights:
+  performance: 1.0
+  diverged_penalty: 10.0
+
+telemetry:
+  path: experiments/runs/tier2_llama_pretrain_search.jsonl

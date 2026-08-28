@@ -37,10 +37,6 @@ operators:
 
 fitness_weights:
   performance: 1.0
-  time_to_target: 0.1
-  memory: 1.0e-9
-  variance: 0.5
-  complexity: 0.01
   diverged_penalty: 10.0
 
 telemetry:

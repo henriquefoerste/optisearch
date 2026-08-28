@@ -6,6 +6,7 @@ turns into a real `torch.optim.Optimizer`.
 from __future__ import annotations
 
 import dataclasses
+import json
 from typing import Literal
 
 from optisearch.dsl.nodes import Node, iter_nodes
@@ -43,6 +44,19 @@ class OptimizerGenome:
     lars_trust_ratio: bool = False
     metadata: dict = dataclasses.field(default_factory=dict)
 
+    # Not a dataclass field (no type annotation) -- just the subset of
+    # `to_dict()`'s keys that define the ARCHITECTURE, shared by
+    # `structural_fingerprint`/`fingerprint` below.
+    _STRUCTURAL_FIELDS = (
+        "state_defs",
+        "direction_expr",
+        "scale_expr",
+        "weight_decay_mode",
+        "cautious",
+        "orthogonalize_grad",
+        "lars_trust_ratio",
+    )
+
     def to_dict(self) -> dict:
         return {
             "name": self.name,
@@ -77,6 +91,36 @@ class OptimizerGenome:
         the simplest way to guarantee mutation/crossover never share Node
         objects between parent and child genomes)."""
         return OptimizerGenome.from_dict(self.to_dict())
+
+    def structural_fingerprint(self) -> str:
+        """Same architecture, hyperparameter VALUES ignored -- two genomes
+        with identical trees and different `momentum` values are one
+        architecture tuned two ways, not two different optimizers (`Const`/
+        `BiasCorrect`/etc reference a hyperparameter by KEY, not value, so
+        the tree JSON itself is already value-independent). Used to keep the
+        elite pool (`selection.py::elites`) from being `elite_count` near-
+        copies of whatever architecture the population has converged on --
+        see that function's docstring."""
+        d = self.to_dict()
+        return json.dumps({k: d[k] for k in self._STRUCTURAL_FIELDS}, sort_keys=True)
+
+    def fingerprint(self) -> str:
+        """Same architecture AND same effective hyperparameter values --
+        what actually determines whether this genome trains identically to
+        another. Deliberately excludes `name`/`metadata` (lineage labels
+        `dsl/compiler.py` never reads) and any hyperparameter key NOT in
+        `used_hyperparam_keys()` (every genome carries the full
+        `population.py::STANDARD_HYPERPARAMS` regardless of which its own
+        tree actually reaches, so an inert key's value is noise, not a real
+        behavioral difference). Used both to skip retraining an exact repeat
+        (`EvolutionLoop`'s in-run eval cache) and to detect a
+        crossover/mutation child that degenerated into a clone of one of its
+        parents (`EvolutionLoop._produce_offspring`)."""
+        d = self.to_dict()
+        used = self.used_hyperparam_keys()
+        payload = {k: d[k] for k in self._STRUCTURAL_FIELDS}
+        payload["hyperparams"] = {k: v for k, v in d["hyperparams"].items() if k in used}
+        return json.dumps(payload, sort_keys=True)
 
     def used_hyperparam_keys(self) -> set[str]:
         """Hyperparam keys that can actually change this genome's compiled

@@ -34,3 +34,33 @@ def test_clone_is_deep_and_independent():
     clone.state_defs["extra"] = Const("one")
     assert genome.hyperparams["beta1"] == 0.9
     assert "extra" not in genome.state_defs
+
+
+def test_fingerprint_ignores_name_and_metadata():
+    genome = make_genome()
+    renamed = genome.clone()
+    renamed.name = "totally different lineage label"
+    renamed.metadata["note"] = "some crossover rationale text"
+    assert renamed.fingerprint() == genome.fingerprint()
+    assert renamed.structural_fingerprint() == genome.structural_fingerprint()
+
+
+def test_fingerprint_ignores_inert_hyperparams_but_not_used_ones():
+    genome = make_genome()
+    with_inert_noise = genome.clone()
+    with_inert_noise.hyperparams["never_referenced_anywhere"] = 12345.0
+    assert with_inert_noise.fingerprint() == genome.fingerprint()
+
+    retuned = genome.clone()
+    retuned.hyperparams["beta1"] = 0.5  # beta1 IS referenced by direction_expr's Lerp
+    assert retuned.fingerprint() != genome.fingerprint()
+    # ...but the architecture itself is unchanged, so the structural fingerprint still matches.
+    assert retuned.structural_fingerprint() == genome.structural_fingerprint()
+
+
+def test_structural_fingerprint_differs_for_different_architectures():
+    genome = make_genome()
+    different_direction = genome.clone()
+    different_direction.direction_expr = Grad()
+    assert different_direction.structural_fingerprint() != genome.structural_fingerprint()
+    assert different_direction.fingerprint() != genome.fingerprint()

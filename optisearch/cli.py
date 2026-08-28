@@ -29,6 +29,7 @@ from optisearch.telemetry.recorder import Recorder
 
 _DEFAULT_MUTATION = "optisearch.evolution.mutation:RandomMutation"
 _DEFAULT_CROSSOVER = "optisearch.evolution.crossover:RandomCrossover"
+_DEFAULT_IMMIGRANT = "optisearch.evolution.immigrant:RandomImmigrantGenerator"
 
 
 def _resolve_operator(dotted_path: str):
@@ -99,12 +100,15 @@ def run(config_path: str) -> None:
     operators_cfg = cfg.get("operators", {})
     mutation_op = _resolve_operator(operators_cfg.get("mutation", _DEFAULT_MUTATION))
     crossover_op = _resolve_operator(operators_cfg.get("crossover", _DEFAULT_CROSSOVER))
+    immigrant_op = _resolve_operator(operators_cfg.get("immigrant", _DEFAULT_IMMIGRANT))
 
     telemetry_path = cfg.get("telemetry", {}).get("path", "experiments/runs/run.jsonl")
     recorder = Recorder(telemetry_path)
 
     task_spec = (cfg["task"]["type"], cfg["task"].get("kwargs", {}))
-    loop = EvolutionLoop(task, mutation_op, crossover_op, recorder, config, task_spec=task_spec)
+    loop = EvolutionLoop(
+        task, mutation_op, crossover_op, recorder, config, task_spec=task_spec, immigrant_op=immigrant_op
+    )
 
     started_at = datetime.now(timezone.utc).isoformat()
     start_perf = time.perf_counter()

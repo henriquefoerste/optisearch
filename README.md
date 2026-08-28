@@ -76,11 +76,124 @@ This MVP implements:
   error by default (`evolution.checkpoint_strict`, default `true`), and a
   fully-finished checkpoint refuses to silently redo its last generation
 
-**Explicitly out of scope for this MVP** (future work): an LLM-driven mutation/
-crossover operator, scientific/experimental RAG, Tier 2/3 evaluation, and
-fine-tuning. The `MutationOperator`/`CrossoverOperator` interfaces
-(`evolution/mutation.py`, `evolution/crossover.py`) and the telemetry schema
-are designed so those can be added later without changing `evolution/loop.py`.
+**Explicitly out of scope for this MVP** (future work): scientific/experimental
+RAG, Tier 2/3 evaluation, and fine-tuning. The `MutationOperator`/
+`CrossoverOperator` interfaces (`evolution/mutation.py`, `evolution/crossover.py`)
+and the telemetry schema are designed so those can be added later without
+changing `evolution/loop.py`.
+
+### LLM-driven operators
+
+Two operators use a locally-served LLM (Ollama by default,
+`evolution/llm_backend.py`) instead of pure randomness, and share the same
+safety contract: every response goes through the SAME `validate_genome` gate
+as every other operator before being accepted, and both fall back to their
+random counterpart if the model's response doesn't parse into a valid genome
+within their attempts budget -- neither can return an invalid genome or raise
+out of its public method.
+
+- `evolution/crossover.py::LLMCrossoverOperator` serializes both parents plus
+  the DSL's primitive semantics into a prompt (`evolution/llm_prompt.py`) and
+  asks for a child genome that recombines specific mechanisms from each
+  parent. Falls back to `RandomCrossover`.
+- `evolution/immigrant.py::LLMImmigrantGenerator` asks for a brand-new genome
+  built directly from the DSL primitives (no parents) -- what
+  `EvolutionConfig.immigrant_count` injects into a population every
+  generation instead of just at generation 0 (see that field's docstring).
+  Rotates through a set of "focus hints" (a state/scale/direction/flag
+  mechanism to build around) across calls so repeated immigrant requests
+  aren't all pulled toward the same handful of ideas even at nonzero sampling
+  temperature. Falls back to `RandomImmigrantGenerator` (the original
+  `immigrant_count` behavior: `population.py`'s random primitive grammar).
+
+Select either the same way as any other operator:
+
+```yaml
+operators:
+  mutation: "optisearch.evolution.mutation:RandomMutation"
+  crossover: "optisearch.evolution.crossover:LLMCrossoverOperator"
+  immigrant: "optisearch.evolution.immigrant:LLMImmigrantGenerator"
+```
+
+Configured entirely through environment variables (since operators are
+constructed with zero arguments from the dotted path above):
+`OPTISEARCH_LLM_HOST` (default `http://localhost:11434`), `OPTISEARCH_LLM_MODEL`
+(default `qwen2.5-coder:7b`), `OPTISEARCH_LLM_TIMEOUT` (seconds, default `120`),
+`OPTISEARCH_LLM_TEMPERATURE` (default `0.7`) are shared by both operators;
+`OPTISEARCH_LLM_CROSSOVER_ATTEMPTS` (default `2`) and
+`OPTISEARCH_LLM_IMMIGRANT_ATTEMPTS` (default `2`) are separate per-operator
+retry budgets. None of this is a guarantee the model's output is *good* --
+only that it's a genome the compiler can actually run; see
+`evolution/llm_prompt.py`'s module docstring for a concrete example of a
+structurally-valid, semantically-empty genome an LLM produced during
+development, and why prompt-level guidance alone didn't stop it.
+
+For running this on a server without internet access (e.g. the A100 node
+used for long searches), `envs_cluster/ollama_qwen/` packages the Ollama
+binary plus `qwen2.5-coder:7b` and `qwen2.5-coder:32b-instruct-q5_K_M`
+(already-downloaded, ready to extract and serve with no network calls) the
+same way `envs_cluster/optisearch_cluster.tar.gz` packages the Python
+environment -- see that directory's `README.md` for the transfer/extract/
+serve steps.
+
+### Tier-2 task: real Llama pretraining
+
+`fitness/tasks.py::llama_pretrain_task` trains a small Llama-style model
+(`fitness/llama.py`: RMSNorm, RoPE, SwiGLU, no biases, weight-tied
+embeddings; ~130.7M parameters at the default dimensions, computed exactly by
+`fitness/llama.count_params`, not assumed) on real text -- GPT-2-BPE-tokenized
+FineWeb (`kjj0/fineweb10B-gpt2` on Hugging Face, the same shard format
+modded-nanogpt / the nanoGPT speedrun lineage uses) -- for a token budget of
+`chinchilla_multiplier` times the Hoffmann et al. ~20-tokens-per-parameter
+compute-optimal rule. The default `chinchilla_multiplier: 0.15` (a
+sub-Chinchilla, data-constrained regime) is motivated by Wen et al.'s
+"Fantastic Pretraining Optimizers and Where to Find Them" (I: arXiv
+2509.02046, II "Hyperball Optimization": arXiv 2606.16899), which benchmark
+optimizers across a range of token-budget/model-size points below and above
+one Chinchilla epoch; neither paper publishes an exact architecture table or
+an exact 0.15x data point, so this task is this project's own reasonable
+130M-class design at that motivating scale, not a reproduction -- see
+`fitness/llama.py`'s and `llama_pretrain_task`'s docstrings for the full
+rationale and the exact parameter-count math.
+
+Unlike every tier1 task, this is genuinely expensive at the full
+`chinchilla_multiplier: 0.15` -- measured on an RTX 3060 (fp32, TF32
+matmuls), throughput was ~7000-7500 tokens/s and still memory-limited before
+compute-limited; extrapolating that to an A100 (no A100 was available to
+benchmark directly) suggests roughly 2-4h per candidate/seed at 0.15x, but
+treat that as a rough band to confirm with one real timed run, not a
+committed number. Also note `batch_size: 16`, not 32 -- the same
+extrapolation suggests `batch_size: 32` risks OOM even on a 40GB A100 at
+fp32 with no gradient checkpointing (it reliably OOMs already on this
+project's 12GB dev GPU well before reaching 32).
+
+Three configs, meant to be run in this order:
+
+1. `tier2_llama_pretrain_smoke.yaml` -- tiny dimensions, a few minutes,
+   confirms the pipeline works at all (shards present, model builds, a
+   genome trains without diverging or OOMing) before committing to anything
+   longer.
+2. `tier2_llama_pretrain_search.yaml` -- the FULL 130M-class architecture and
+   real data, but a much smaller `chinchilla_multiplier` (0.003, a starting
+   point extrapolated from the RTX 3060 numbers above to land around 2-5
+   minutes/candidate on an A100 -- rescale it linearly once you've timed one
+   real candidate on the actual machine, see the config's own header
+   comment for the exact formula). This is the config the evolutionary
+   search loop should actually run with -- `tier2_llama_pretrain.yaml`'s
+   0.15x is too expensive to run generation after generation against.
+3. `tier2_llama_pretrain.yaml` -- the full 0.15x budget, meant as a one-off,
+   higher-fidelity final check of whatever genome the search in step 2
+   converges on, not as the search config itself.
+
+Needs pre-tokenized data shards before any of them can run:
+
+```bash
+python scripts/prepare_fineweb10b.py --num-train-shards 4 --out-dir data/fineweb10B
+```
+
+(needs internet; see `envs_cluster/fineweb10B/README.md` for transferring the
+downloaded shards to a server that has none, same pattern as
+`envs_cluster/ollama_qwen/`).
 
 ## Setup
 
@@ -146,21 +259,21 @@ your CPU core count (`nproc`); push it higher if GPU memory allows and wall
 time keeps dropping, lower if it doesn't (context-switching overhead from
 too many concurrent CUDA contexts eventually outweighs the benefit).
 
-### Wall-clock noise in fitness
+### Wall-clock noise in telemetry
 
-`wall_time_to_target_s` (used by `fitness_weights.time_to_target`, default
-weight `0.1`) is real elapsed time, which means it inherits whatever noise
-the machine has: system load, CUDA warm-up on the first candidate a worker
-process evaluates, and contention between concurrent workers under
-`num_workers > 1`. Two mitigations are already in place -- every timing
+`wall_time_to_target_s` is real elapsed time, which means it inherits
+whatever noise the machine has: system load, CUDA warm-up on the first
+candidate a worker process evaluates, and contention between concurrent
+workers under `num_workers > 1`. It is recorded per seed but is not part of
+the scalarized fitness (see `fitness/objective.py`'s module docstring for
+why the search was simplified down to just performance + a
+divergence/timeout penalty) -- it's a reported-only diagnostic. Two
+mitigations are in place if you're reading it for that purpose: every timing
 checkpoint (`evaluator.py::evaluate_seed`) reads through a `.item()` call,
 which forces an implicit CUDA sync, so a reading never races ahead of GPU
-work still queued; and `steps_per_second` is recorded alongside
-`wall_time_to_target_s` as a throughput diagnostic that isn't tied to a
-specific epoch/target-loss threshold, so it's less sensitive to a small
-accuracy fluctuation nudging that threshold a step earlier or later. Neither
-mitigation is a substitute for repeated-trial statistics (e.g. median over
-several runs per seed), which this MVP does not do. If wall-clock noise in
-selection is a concern for a given experiment, set
-`fitness_weights.time_to_target: 0.0` to drop wall time from the scalarized
-fitness/Pareto ranking entirely and keep it as a reported-only metric.
+work still queued; and `steps_per_second` is recorded alongside as a
+throughput diagnostic that isn't tied to a specific epoch/target-loss
+threshold, so it's less sensitive to a small accuracy fluctuation nudging
+that threshold a step earlier or later. Neither mitigation is a substitute
+for repeated-trial statistics (e.g. median over several runs per seed),
+which this MVP does not do.

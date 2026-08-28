@@ -5,11 +5,16 @@ from __future__ import annotations
 
 import abc
 import dataclasses
+import json
+import os
 import random
 
 from optisearch.dsl.genome import OptimizerGenome
 from optisearch.dsl.nodes import iter_nodes
+from optisearch.dsl.validate import DEFAULT_DRY_RUN_LR, DEFAULT_DRY_RUN_STEPS, DEFAULT_MAX_DEPTH, validate_genome
 from optisearch.evolution._tree_ops import count_nodes, replace_nth_node
+from optisearch.evolution.llm_backend import LLMBackend, LLMBackendError, backend_from_env
+from optisearch.evolution.llm_prompt import PromptExtractionError, build_crossover_prompt, split_rationale_and_json
 from optisearch.evolution.mutation import RandomMutation
 
 _MAX_SPLICE_ATTEMPTS = 6
@@ -114,3 +119,118 @@ class RandomCrossover(CrossoverOperator):
                 return child
 
         return RandomMutation().mutate(child, rng)
+
+
+class LLMCrossoverError(Exception):
+    """The LLM's response didn't turn into a usable genome (bad JSON, wrong
+    schema, or a genome that failed `validate_genome`) -- caught internally
+    by `LLMCrossoverOperator.crossover`, never propagated to the caller."""
+
+
+def _child_from_llm_response(raw_text: str) -> tuple[OptimizerGenome, str]:
+    """Parse an LLM completion into (genome, rationale-text-that-preceded-it).
+
+    Deliberately layered as JSON-parse -> schema-parse -> caller-runs-
+    validate_genome, rather than one big try/except, so a future caller can
+    tell "not JSON at all" apart from "valid JSON, wrong genome schema" if
+    that ever matters (e.g. for logging which failure mode is more common).
+    Neither layer catches every way a response can be wrong -- e.g. a
+    duplicate JSON key like `{"type": "Norm", "type": "Param"}` parses fine
+    (json.loads silently keeps the last value) but silently produces a
+    DIFFERENT, unintended node -- so the caller must still run
+    `validate_genome` on the result; this function only guarantees the
+    output IS a well-formed `OptimizerGenome`, not that it's the genome the
+    model meant to describe.
+    """
+    try:
+        rationale, json_text = split_rationale_and_json(raw_text)
+    except PromptExtractionError as exc:
+        raise LLMCrossoverError(str(exc)) from exc
+
+    try:
+        data = json.loads(json_text)
+    except json.JSONDecodeError as exc:
+        raise LLMCrossoverError(f"LLM response was not valid JSON: {exc}") from exc
+
+    try:
+        genome = OptimizerGenome.from_dict(data)
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise LLMCrossoverError(f"LLM response JSON did not match the genome schema: {exc}") from exc
+
+    return genome, rationale
+
+
+_DEFAULT_LLM_CROSSOVER_ATTEMPTS = 2
+
+
+class LLMCrossoverOperator(CrossoverOperator):
+    """Crossover via a locally-served LLM: serialize both parents plus the
+    DSL's primitive semantics into a prompt (`llm_prompt.py`), ask for a
+    child genome that recombines specific mechanisms from each, and parse
+    the response back into an `OptimizerGenome`.
+
+    Every response goes through the SAME `validate_genome` gate as
+    `RandomCrossover`/`RandomMutation` output before being accepted --
+    nothing about the LLM's own explanation of what it did is trusted,
+    because it can't be: a 7B model tested during development produced a
+    structurally valid, numerically-inert `Rectify` node and described it in
+    prose as "the LARS trust ratio," and separately produced JSON with a
+    duplicate `"type"` key and wrong field names that would raise `KeyError`
+    on deserialization -- both survive an LLM's own confident-sounding
+    rationale text unless something downstream actually re-derives what the
+    genome computes. See `llm_prompt.py`'s module docstring for the full
+    incident.
+
+    Retries the SAME prompt up to `max_attempts` times (LLM sampling is
+    stochastic, so a retry is not a no-op) before falling back to
+    `RandomCrossover` -- which always returns *something* usable, so this
+    operator never returns an invalid genome and never raises out of
+    `crossover()`. `max_attempts` is kept small (default 2): each attempt is
+    a real network round-trip to the LLM server, and `loop.py`'s own
+    `max_operator_attempts` will call this operator again (possibly with
+    different tournament-selected parents) if the fallback's result also
+    fails validation, so attempts don't need to be exhausted here to get
+    overall robustness -- just kept cheap per call.
+    """
+
+    def __init__(
+        self,
+        backend: LLMBackend | None = None,
+        max_attempts: int | None = None,
+    ) -> None:
+        # `_resolve_operator` (cli.py) constructs operators with zero
+        # arguments via a dotted import path, so configuration has to come
+        # from the environment rather than constructor kwargs for the
+        # production wiring path; tests instantiate this class directly
+        # with an explicit `backend=` instead of going through that path.
+        self.backend = backend or backend_from_env()
+        self.max_attempts = max_attempts or int(
+            os.environ.get("OPTISEARCH_LLM_CROSSOVER_ATTEMPTS", str(_DEFAULT_LLM_CROSSOVER_ATTEMPTS))
+        )
+        self._fallback = RandomCrossover()
+
+    def crossover(
+        self, a: OptimizerGenome, b: OptimizerGenome, rng: random.Random, context: dict | None = None
+    ) -> OptimizerGenome:
+        ctx = context or {}
+        max_depth = ctx.get("max_genome_depth", DEFAULT_MAX_DEPTH)
+        lr = ctx.get("lr", DEFAULT_DRY_RUN_LR)
+        dry_run_steps = ctx.get("dry_run_steps", DEFAULT_DRY_RUN_STEPS)
+        prompt = build_crossover_prompt(a, b, max_depth)
+
+        for _attempt in range(self.max_attempts):
+            try:
+                raw_text = self.backend.generate(prompt)
+                child, rationale = _child_from_llm_response(raw_text)
+            except (LLMBackendError, LLMCrossoverError):
+                continue
+            if not validate_genome(child, max_depth=max_depth, lr=lr, dry_run_steps=dry_run_steps):
+                continue
+            child.name = _short(f"llm-cross({a.name},{b.name})")
+            child.metadata["llm_crossover"] = {
+                "model": getattr(self.backend, "model", type(self.backend).__name__),
+                "rationale": rationale,
+            }
+            return child
+
+        return self._fallback.crossover(a, b, rng, context)

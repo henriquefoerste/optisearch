@@ -37,6 +37,17 @@ Record schema (each field always present; `None` where not applicable):
                                   front, populated every generation by
                                   `EvolutionLoop`, not just available as an
                                   unused utility)
+- cache_hit: bool               (True if this candidate's metrics were reused
+                                  from `EvolutionLoop`'s in-run eval cache
+                                  instead of actually training -- see
+                                  `loop.py::_eval_cache_key`. Elites are
+                                  cloned byte-identical into the next
+                                  generation, so this is at least
+                                  `elite_count` per generation after the
+                                  first; crossover between near-identical
+                                  parents can also reproduce an
+                                  already-evaluated genome once a population
+                                  converges.)
 """
 
 from __future__ import annotations
@@ -69,6 +80,7 @@ def build_record(
     program_complexity: dict,
     fitness_scalar: float,
     pareto_rank: int | None = None,
+    cache_hit: bool = False,
 ) -> dict[str, Any]:
     return {
         "candidate_id": candidate_id,
@@ -86,6 +98,7 @@ def build_record(
         "program_complexity": program_complexity,
         "fitness_scalar": fitness_scalar,
         "pareto_rank": pareto_rank,
+        "cache_hit": cache_hit,
     }
 
 

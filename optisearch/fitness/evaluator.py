@@ -65,16 +65,25 @@ def _norm_stats(values: list[float]) -> tuple[float, float]:
 
 
 @torch.no_grad()
-def _val_metrics(model: nn.Module, task: ProxyTask, loss_fn, device: str) -> tuple[float, float]:
+def _val_metrics(model: nn.Module, task: ProxyTask, device: str) -> tuple[float, float]:
     model.eval()
-    total_loss, correct, total = 0.0, 0, 0
+    total_loss, total_correct, total_count = 0.0, 0, 0
     for x, y in task.val_loader:
         x, y = x.to(device), y.to(device)
         logits = model(x)
-        total_loss += loss_fn(logits, y).item() * x.size(0)
-        correct += (logits.argmax(dim=1) == y).sum().item()
-        total += x.size(0)
-    return correct / total, total_loss / total
+        correct, count = task.accuracy_fn(logits, y)
+        # Weighting the loss by `count` (whatever unit `accuracy_fn` counts
+        # in -- examples for plain classification, tokens for
+        # `llama_pretrain_task`'s per-token LM loss) rather than always by
+        # batch size keeps this correct for BOTH: for classification, `count
+        # == x.size(0)` exactly reproduces the original example-weighted
+        # average; for the LM task, weighting by token count instead of
+        # sequence count properly averages nats/token across a val set whose
+        # last batch may have fewer sequences (still the same seq_len each).
+        total_loss += task.loss_fn(logits, y).item() * count
+        total_correct += correct
+        total_count += count
+    return total_correct / total_count, total_loss / total_count
 
 
 def _steps_per_second(total_steps: int, wall_time_s: float) -> float:
@@ -114,7 +123,7 @@ def evaluate_seed(
     torch.manual_seed(seed)
     model = task.model_fn().to(device)
     optimizer = compile(genome, model.parameters(), lr=lr)
-    loss_fn = nn.CrossEntropyLoss()
+    loss_fn = task.loss_fn
 
     grad_norms: list[float] = []
     update_norms: list[float] = []
@@ -163,7 +172,7 @@ def evaluate_seed(
         if diverged or timed_out:
             break
 
-        last_val_acc, last_val_loss = _val_metrics(model, task, loss_fn, device)
+        last_val_acc, last_val_loss = _val_metrics(model, task, device)
         if not math.isfinite(last_val_loss):
             diverged = True
             break

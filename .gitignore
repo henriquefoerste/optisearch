@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+*.egg-info/
+
+# Downloaded datasets and offline deploy bundles -- large, regenerable from
+# scripts/prepare_fineweb10b.py and envs_cluster/README.md, not source.
+data/
+envs_cluster/
+
+# Experiment outputs (telemetry JSONL, run-meta sidecars, checkpoints) --
+# results, not source. Keep experiment CONFIGS (experiments/configs/) out of
+# this rule.
+experiments/runs/

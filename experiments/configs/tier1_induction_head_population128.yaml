@@ -23,12 +23,12 @@
 #      fixed now: validation uses `max_genome_depth` directly, so 20 here
 #      actually raises the ceiling instead of being silently clamped back to
 #      12 by validation.
-# Bigger trees aren't capped by fiat beyond this -- `fitness_weights.complexity`
-# penalizes node_count directly, and a bigger tree means more per-step Python-
-# level DSL interpretation (see fitness/parallel.py's docstring), so it's more
-# likely to hit max_wall_time_s and get timeout-penalized. Selection is what's
-# relied on to prune whatever growing this far doesn't earn its keep, not a
-# tighter depth cap.
+# Bigger trees aren't capped by fiat beyond this -- a bigger tree means more
+# per-step Python-level DSL interpretation (see fitness/parallel.py's
+# docstring), so it's more likely to hit max_wall_time_s and get
+# timeout-penalized. Selection is what's relied on to prune whatever growing
+# this far doesn't earn its keep, not a tighter depth cap or a complexity
+# term in the fitness function (see objective.py's module docstring).
 #
 # Why: tier1_mnist_diverse.yaml (population 32, no immigrants) and
 # tier1_mnist_novelty.yaml (same population, +immigrant_count=6,
@@ -115,10 +115,6 @@ operators:
 
 fitness_weights:
   performance: 1.0
-  time_to_target: 0.1
-  memory: 1.0e-9
-  variance: 0.5
-  complexity: 0.01
   diverged_penalty: 10.0
 
 telemetry:

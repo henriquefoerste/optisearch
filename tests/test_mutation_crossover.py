@@ -268,3 +268,29 @@ def test_tournament_select_and_elites():
 
     top2 = elites(scored, 2)
     assert top2 == [genomes[1], genomes[2]]
+
+
+def test_elites_deduplicates_by_structural_architecture():
+    # Two `signsgd` instances tuned differently (different momentum) plus one
+    # genuinely different architecture. A raw top-2 would return both
+    # signsgd instances (higher fitness) and never surface adam at all --
+    # exactly the elite-pool monoculture this dedup exists to avoid.
+    signsgd_a = lib.signsgd()
+    signsgd_a.hyperparams["momentum"] = 0.9
+    signsgd_b = lib.signsgd()
+    signsgd_b.hyperparams["momentum"] = 0.1
+    adam = lib.adam()
+    scored = [(signsgd_a, 0.9), (signsgd_b, 0.8), (adam, 0.5)]
+
+    top2 = elites(scored, 2)
+    assert top2 == [signsgd_a, adam]  # best signsgd instance, then the next-best DISTINCT architecture
+
+
+def test_elites_returns_fewer_than_n_if_population_lacks_that_many_architectures():
+    signsgd_a = lib.signsgd()
+    signsgd_a.hyperparams["momentum"] = 0.9
+    signsgd_b = lib.signsgd()
+    signsgd_b.hyperparams["momentum"] = 0.1
+    scored = [(signsgd_a, 0.9), (signsgd_b, 0.8)]
+
+    assert elites(scored, 2) == [signsgd_a]

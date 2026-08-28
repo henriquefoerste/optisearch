@@ -58,7 +58,7 @@ from optisearch.dsl.nodes import (
     StepValue,
     Sub,
 )
-from optisearch.dsl.validate import DEFAULT_DRY_RUN_LR, validate_genome
+from optisearch.dsl.validate import DEFAULT_DRY_RUN_LR, DEFAULT_DRY_RUN_STEPS, validate_genome
 from optisearch.library import known_optimizers as lib
 
 STANDARD_HYPERPARAMS: dict[str, float] = {
@@ -168,6 +168,7 @@ def sample_random_genome(
     max_attempts: int = 20,
     name: str = "random",
     lr: float = DEFAULT_DRY_RUN_LR,
+    dry_run_steps: int = DEFAULT_DRY_RUN_STEPS,
 ) -> OptimizerGenome | None:
     """A freshly random, validated genome, or `None` if `max_attempts` all
     failed validation. Used both to fill out `init_population` and (see
@@ -176,10 +177,17 @@ def sample_random_genome(
     experiment's actual learning rate (see `validate_genome`'s docstring) --
     otherwise a candidate that's only numerically stable at lr=0.01 could
     pass here and still diverge the moment the fitness evaluator trains it
-    at the experiment's real, possibly very different, learning rate."""
+    at the experiment's real, possibly very different, learning rate.
+    `dry_run_steps` should likewise be at least the experiment's real
+    per-candidate training step count when that's affordable -- the default
+    5 steps only catches the crudest, most immediate divergence; a session's
+    empirical check on this task's own search space found ~3% of genomes
+    that pass at 5 steps still blow up somewhere before step 500 against the
+    same synthetic gradient sequence (see `tier2_llama_pretrain_search.yaml`
+    for a real per-candidate step count and its `dry_run_steps` setting)."""
     for i in range(max_attempts):
         genome = random_genome(rng, name=f"{name}-{i}", max_depth=max_depth)
-        if validate_genome(genome, lr=lr):
+        if validate_genome(genome, lr=lr, dry_run_steps=dry_run_steps):
             return genome
     return None
 
@@ -200,11 +208,12 @@ def init_population(
     max_depth: int = 4,
     max_attempts: int = 20,
     lr: float = DEFAULT_DRY_RUN_LR,
+    dry_run_steps: int = DEFAULT_DRY_RUN_STEPS,
 ) -> list[OptimizerGenome]:
     seeds = seed_genomes()
     initial_seeds = seeds if size >= len(seeds) else rng.sample(seeds, k=size)
     population = [g.clone() for g in initial_seeds]
     while len(population) < size:
-        genome = sample_random_genome(rng, max_depth, max_attempts, name="random", lr=lr)
+        genome = sample_random_genome(rng, max_depth, max_attempts, name="random", lr=lr, dry_run_steps=dry_run_steps)
         population.append(genome if genome is not None else rng.choice(seeds).clone())
     return population[:size]

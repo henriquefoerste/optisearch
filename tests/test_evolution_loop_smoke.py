@@ -8,6 +8,7 @@ from optisearch.evolution.loop import EvolutionConfig, EvolutionLoop, Individual
 from optisearch.evolution.mutation import RandomMutation
 from optisearch.evolution.population import init_population
 from optisearch.fitness.tasks import synthetic_classification_task
+from optisearch.library import known_optimizers as lib
 from optisearch.telemetry.recorder import Recorder
 
 
@@ -39,6 +40,163 @@ def test_evolution_loop_smoke_run_completes(tmp_path):
     assert all(r["run_id"] == loop.run_id for r in records)
     # pareto_rank is now actually computed every generation, not left None.
     assert all(r["pareto_rank"] is not None for r in records)
+
+
+def test_dry_run_steps_is_threaded_to_every_validate_genome_call(tmp_path, monkeypatch):
+    import optisearch.evolution.loop as loop_module
+    import optisearch.evolution.population as population_module
+
+    marker = 137  # distinctive value, won't collide with any real default
+    seen: list[int | None] = []
+
+    def make_recorder(real_fn):
+        def wrapper(*args, **kwargs):
+            seen.append(kwargs.get("dry_run_steps"))
+            return real_fn(*args, **kwargs)
+
+        return wrapper
+
+    monkeypatch.setattr(loop_module, "validate_genome", make_recorder(loop_module.validate_genome))
+    monkeypatch.setattr(population_module, "validate_genome", make_recorder(population_module.validate_genome))
+
+    task = synthetic_classification_task(seed=0)
+    recorder = Recorder(tmp_path / "telemetry.jsonl")
+    config = EvolutionConfig(
+        population_size=6,
+        generations=2,
+        lr=0.05,
+        seeds=[0],
+        epochs=1,
+        max_wall_time_s=10.0,
+        device="cpu",
+        immigrant_count=2,
+        dry_run_steps=marker,
+        rng_seed=5,
+    )
+    loop = EvolutionLoop(task, RandomMutation(), RandomCrossover(), recorder, config)
+    loop.run()
+
+    assert seen, "expected at least one validate_genome call to be observed"
+    assert all(v == marker for v in seen)
+
+
+def test_eval_cache_skips_retraining_cloned_elites(tmp_path, monkeypatch):
+    import optisearch.evolution.loop as loop_module
+
+    real_evaluate = loop_module.evaluate
+    call_count = 0
+
+    def counting_evaluate(*args, **kwargs):
+        nonlocal call_count
+        call_count += 1
+        return real_evaluate(*args, **kwargs)
+
+    monkeypatch.setattr(loop_module, "evaluate", counting_evaluate)
+
+    task = synthetic_classification_task(seed=0)
+    recorder = Recorder(tmp_path / "telemetry.jsonl")
+    config = EvolutionConfig(
+        population_size=4,
+        generations=3,
+        lr=0.05,
+        seeds=[0],
+        epochs=1,
+        max_wall_time_s=10.0,
+        device="cpu",
+        elite_count=2,
+        rng_seed=3,
+    )
+    loop = EvolutionLoop(task, RandomMutation(), RandomCrossover(), recorder, config)
+    loop.run()
+
+    records = recorder.load()
+    by_gen: dict[int, list[dict]] = {}
+    for r in records:
+        by_gen.setdefault(r["generation"], []).append(r)
+
+    # generation 0 is a fresh initial population -- nothing to reuse yet.
+    assert all(r["cache_hit"] is False for r in by_gen[0])
+    # every later generation's cloned elites (see `_next_generation`) are an
+    # exact-genome repeat of something already evaluated -- guaranteed hits.
+    for gen in (1, 2):
+        assert sum(r["cache_hit"] for r in by_gen[gen]) >= config.elite_count
+
+    # fewer real evaluate() calls than candidates recorded -- the cache is
+    # actually avoiding retraining, not just labeling records after the fact.
+    assert call_count < len(records)
+
+
+def test_produce_offspring_never_crosses_identical_parents(tmp_path):
+    # A fully converged population -- every individual the exact same
+    # genome -- is the worst case this session's telemetry actually showed
+    # (one signsgd variant with `occurrences=30`). With crossover_prob=1.0
+    # forcing every attempt to START as a crossover attempt, every one of
+    # them should still fall through to mutation instead, since there is
+    # never a fingerprint-DIFFERENT parent_b to pair with.
+    task = synthetic_classification_task(seed=0)
+    recorder = Recorder(tmp_path / "telemetry.jsonl")
+    config = EvolutionConfig(
+        population_size=4,
+        generations=1,
+        lr=0.05,
+        seeds=[0],
+        epochs=1,
+        max_wall_time_s=10.0,
+        device="cpu",
+        crossover_prob=1.0,
+        rng_seed=11,
+    )
+    loop = EvolutionLoop(task, RandomMutation(), RandomCrossover(), recorder, config)
+
+    base = lib.signsgd()
+    population = [Individual(base.clone(), parent_ids=[], operator_applied="seed") for _ in range(4)]
+    scored = loop._evaluate_generation(population, 0)
+    scored_pairs = [(ind.genome, fit) for ind, fit in scored]
+    ind_by_genome_id = {id(ind.genome): ind for ind, _ in scored}
+
+    offspring = [loop._produce_offspring(scored, scored_pairs, ind_by_genome_id) for _ in range(20)]
+    assert all(o.operator_applied != "crossover" for o in offspring)
+
+
+def test_produce_offspring_rejects_a_crossover_child_identical_to_a_parent(tmp_path):
+    # White-box regression test for the post-hoc clone-rejection check:
+    # a crossover operator that always hands back an exact copy of parent A
+    # (standing in for RandomCrossover's own same-topology escape hatch
+    # missing a case, or an LLM operator reproducing a parent verbatim)
+    # must never have its output accepted as a real "crossover" result --
+    # `_produce_offspring` should retry instead every single time.
+    class AlwaysCloneParentA:
+        def crossover(self, a, b, rng, context=None):
+            return a.clone()
+
+    task = synthetic_classification_task(seed=0)
+    recorder = Recorder(tmp_path / "telemetry.jsonl")
+    config = EvolutionConfig(
+        population_size=4,
+        generations=1,
+        lr=0.05,
+        seeds=[0],
+        epochs=1,
+        max_wall_time_s=10.0,
+        device="cpu",
+        crossover_prob=1.0,
+        max_operator_attempts=5,
+        rng_seed=13,
+    )
+    loop = EvolutionLoop(task, RandomMutation(), AlwaysCloneParentA(), recorder, config)
+
+    population = [
+        Individual(lib.adam(), parent_ids=[], operator_applied="seed"),
+        Individual(lib.lion(), parent_ids=[], operator_applied="seed"),
+        Individual(lib.adam(), parent_ids=[], operator_applied="seed"),
+        Individual(lib.lion(), parent_ids=[], operator_applied="seed"),
+    ]
+    scored = loop._evaluate_generation(population, 0)
+    scored_pairs = [(ind.genome, fit) for ind, fit in scored]
+    ind_by_genome_id = {id(ind.genome): ind for ind, _ in scored}
+
+    offspring = [loop._produce_offspring(scored, scored_pairs, ind_by_genome_id) for _ in range(20)]
+    assert all(o.operator_applied != "crossover" for o in offspring)
 
 
 def test_evolution_loop_is_deterministic_given_same_seed(tmp_path):

@@ -17,13 +17,28 @@ init / batch shuffling vary across the `seeds` an evaluator is given.
 from __future__ import annotations
 
 import dataclasses
+import glob
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 
+import numpy as np
 import torch
 from torch import nn
-from torch.utils.data import DataLoader, Subset, TensorDataset
+from torch.utils.data import DataLoader, Dataset, Subset, TensorDataset
+
+from optisearch.fitness.llama import LlamaModel, chinchilla_optimal_tokens, count_params
+
+
+def _classification_correct(logits: torch.Tensor, y: torch.Tensor) -> tuple[int, int]:
+    """Default `ProxyTask.accuracy_fn`: plain per-example top-1 accuracy
+    over `(N, C)` logits / `(N,)` class ids -- exactly what every task below
+    `llama_pretrain_task` uses. Returns `(num_correct, num_examples)` rather
+    than a ready-made ratio so `evaluator.py::_val_metrics` can accumulate
+    correctly across batches of different sizes (the last batch in a
+    DataLoader is often smaller than the rest)."""
+    correct = int((logits.argmax(dim=1) == y).sum().item())
+    return correct, y.size(0)
 
 
 @dataclasses.dataclass
@@ -33,6 +48,17 @@ class ProxyTask:
     val_loader: DataLoader
     model_fn: Callable[[], nn.Module]
     target_val_loss: float  # used for the "time to target loss" metric
+    # Both default to plain per-example classification over (N,C) logits /
+    # (N,) class ids -- reproducing `evaluator.py`'s ORIGINAL hardcoded
+    # behavior exactly, so every task defined above `llama_pretrain_task`
+    # below is completely unaffected by these fields existing at all.
+    # `llama_pretrain_task` is the only task that overrides them, to get a
+    # per-TOKEN loss/accuracy over (B,T,V) logits / (B,T) target ids instead
+    # of per-example accuracy over a single final prediction.
+    loss_fn: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] = dataclasses.field(
+        default_factory=nn.CrossEntropyLoss
+    )
+    accuracy_fn: Callable[[torch.Tensor, torch.Tensor], tuple[int, int]] = _classification_correct
 
 
 def synthetic_classification_task(
@@ -351,12 +377,192 @@ def induction_head_task(
     )
 
 
+_SHARD_HEADER_INT32 = 256  # 1024-byte header, matches modded-nanogpt's fineweb10B-gpt2 .bin shard format
+_SHARD_MAGIC = 20240520
+
+
+def _read_token_shard(path: Path) -> np.ndarray:
+    """Memory-map one `fineweb_{train,val}_NNNNNN.bin` shard (GPT-2 BPE
+    token ids, `uint16`, from the `kjj0/fineweb10B-gpt2` dataset used by
+    modded-nanogpt / the nanoGPT speedrun lineage this project's
+    `llama_pretrain_task` draws its data format from). Read-only memmap, not
+    a full load into RAM -- each shard is ~200MB, and a run may open several.
+    """
+    header = np.fromfile(path, dtype=np.int32, count=_SHARD_HEADER_INT32)
+    if header.size < 3:
+        raise ValueError(f"{path}: too small to be a fineweb10B-gpt2 shard (truncated header)")
+    if header[0] != _SHARD_MAGIC:
+        raise ValueError(
+            f"{path}: bad magic number {header[0]} (expected {_SHARD_MAGIC}) -- not a fineweb10B-gpt2 .bin shard"
+        )
+    if header[1] != 1:
+        raise ValueError(f"{path}: unsupported shard format version {header[1]} (expected 1)")
+    num_tokens = int(header[2])
+    return np.memmap(path, dtype=np.uint16, mode="r", offset=_SHARD_HEADER_INT32 * 4, shape=(num_tokens,))
+
+
+class _TokenWindowDataset(Dataset):
+    """Non-overlapping `seq_len`-token windows drawn in order from a list of
+    token shards, for next-token-prediction pretraining: `x = tokens[i:i+L]`,
+    `y = tokens[i+1:i+L+1]` (shifted by one -- `y` and `x` overlap by `L-1`
+    tokens WITHIN one example, which is exactly what causal LM training
+    wants, not a train/val leakage concern; leakage is instead avoided here
+    by `x`'s windows across DIFFERENT examples never overlapping, and by
+    train/val drawing from entirely separate shard files, unlike
+    `char_lm_task`'s single-corpus contiguous-range split).
+
+    Opens shard files lazily, stopping as soon as `num_windows` worth of
+    windows have been collected -- a run that only needs 4 shards' worth of
+    tokens never memory-maps the other 99 available ones."""
+
+    def __init__(self, shard_paths: list[Path], seq_len: int, num_windows: int):
+        self.seq_len = seq_len
+        self.shards: list[np.ndarray] = []
+        self.offsets: list[tuple[int, int]] = []
+        for path in shard_paths:
+            if len(self.offsets) >= num_windows:
+                break
+            shard = _read_token_shard(path)
+            shard_idx = len(self.shards)
+            self.shards.append(shard)
+            n_windows = (len(shard) - 1) // seq_len  # need seq_len + 1 raw tokens per window (x, then shifted y)
+            for w in range(n_windows):
+                if len(self.offsets) >= num_windows:
+                    break
+                self.offsets.append((shard_idx, w * seq_len))
+        if len(self.offsets) < num_windows:
+            raise ValueError(
+                f"only {len(self.offsets)} windows of length {seq_len} available across "
+                f"{len(shard_paths)} shard(s), need {num_windows} for the requested token budget -- "
+                "download more shards (see scripts/prepare_fineweb10b.py)"
+            )
+
+    def __len__(self) -> int:
+        return len(self.offsets)
+
+    def __getitem__(self, idx: int) -> tuple[torch.Tensor, torch.Tensor]:
+        shard_idx, start = self.offsets[idx]
+        chunk = self.shards[shard_idx][start : start + self.seq_len + 1]
+        x = torch.from_numpy(chunk[:-1].astype(np.int64))
+        y = torch.from_numpy(chunk[1:].astype(np.int64))
+        return x, y
+
+
+def _lm_loss(logits: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
+    b, t, v = logits.shape
+    return torch.nn.functional.cross_entropy(logits.reshape(b * t, v), y.reshape(b * t))
+
+
+def _lm_correct(logits: torch.Tensor, y: torch.Tensor) -> tuple[int, int]:
+    b, t, v = logits.shape
+    flat_logits, flat_y = logits.reshape(b * t, v), y.reshape(b * t)
+    correct = int((flat_logits.argmax(dim=-1) == flat_y).sum().item())
+    return correct, flat_y.numel()
+
+
+def llama_pretrain_task(
+    data_dir: str = "./data/fineweb10B",
+    seq_len: int = 1024,
+    d_model: int = 768,
+    n_layers: int = 13,
+    n_heads: int = 12,
+    ffn_dim: int = 2048,
+    vocab_size: int = 50304,
+    batch_size: int = 32,
+    val_windows: int = 256,
+    chinchilla_multiplier: float = 0.15,
+    rope_theta: float = 10000.0,
+    seed: int = 0,
+) -> ProxyTask:
+    """Pretrain a small Llama-style model (`fitness/llama.py`) on real text
+    (FineWeb, GPT-2-BPE-tokenized, via the `kjj0/fineweb10B-gpt2` shards --
+    see `scripts/prepare_fineweb10b.py`) for a data-constrained token budget
+    of `chinchilla_multiplier` times the Hoffmann et al. compute-optimal
+    ~20-tokens-per-parameter rule.
+
+    `chinchilla_multiplier=0.15` is the sub-Chinchilla regime this project
+    uses to keep a single candidate's training cheap enough to fit inside an
+    evolutionary search, motivated by Wen et al.'s "Fantastic Pretraining
+    Optimizers and Where to Find Them" (I: arXiv 2509.02046, II "Hyperball
+    Optimization": arXiv 2606.16899) -- both benchmark optimizers by training
+    many token-budget/model-size points including well below one Chinchilla
+    epoch (paper I's stated range is "1-8x Chinchilla" at "0.1B-1.2B"
+    parameters; neither paper publishes an exact architecture table or an
+    exact 0.15x data point, so this task is this project's OWN
+    reasonable-choice small Llama at the intended 130M-parameter scale, not
+    a byte-for-byte reproduction -- see `fitness/llama.py`'s module
+    docstring). Unlike every other task in this module, single-epoch training
+    over a fixed token budget IS the intended regime (real LLM pretraining
+    is single-pass over its data), so a config using this task should set
+    `evolution.epochs: 1`.
+
+    The model is built once here just to get its EXACT parameter count
+    (`count_params`, not an estimate) before computing the token budget --
+    `d_model=768, n_layers=13, n_heads=12, ffn_dim=2048, vocab_size=50304`
+    (GPT-2's 50257-token BPE vocab, padded up to a multiple of 128 for
+    tensor-core efficiency, standard practice in this lineage of code) lands
+    at ~130.7M total parameters (weight-tied), hence "130M-class" rather
+    than an exact 130,000,000.
+
+    Training is genuinely expensive at this scale (see the module docstring
+    and `experiments/configs/tier2_llama_pretrain.yaml` for realistic
+    wall-clock expectations on an A100) -- this is NOT a tier1-style
+    cheap proxy task, and `evolution.max_wall_time_s` /
+    `evolution.num_workers` should be set accordingly.
+    """
+    torch.manual_seed(seed)
+    probe_model = LlamaModel(vocab_size, d_model, n_layers, n_heads, ffn_dim, seq_len, rope_theta)
+    param_count = count_params(probe_model)
+    token_budget = round(chinchilla_multiplier * chinchilla_optimal_tokens(param_count))
+    num_train_windows = token_budget // seq_len
+    if num_train_windows < 1:
+        raise ValueError(
+            f"chinchilla_multiplier={chinchilla_multiplier} with {param_count} params and "
+            f"seq_len={seq_len} yields a token budget of {token_budget}, under one window -- increase "
+            "chinchilla_multiplier or lower seq_len"
+        )
+
+    data_path = Path(data_dir)
+    train_shards = sorted(glob.glob(str(data_path / "fineweb_train_*.bin")))
+    val_shards = sorted(glob.glob(str(data_path / "fineweb_val_*.bin")))
+    if not train_shards or not val_shards:
+        raise ValueError(
+            f"no fineweb10B-gpt2 shards found under {data_dir!r} (expected files matching "
+            "fineweb_train_*.bin and fineweb_val_*.bin) -- run scripts/prepare_fineweb10b.py first"
+        )
+
+    train_dataset = _TokenWindowDataset([Path(p) for p in train_shards], seq_len, num_train_windows)
+    val_dataset = _TokenWindowDataset([Path(p) for p in val_shards], seq_len, val_windows)
+
+    print(
+        f"llama_pretrain_task: {param_count:,} params, chinchilla_multiplier={chinchilla_multiplier} -> "
+        f"{token_budget:,} train tokens ({num_train_windows:,} windows of {seq_len}), "
+        f"{len(train_dataset.shards)} train shard(s) opened"
+    )
+
+    return ProxyTask(
+        name="llama_pretrain",
+        train_loader=DataLoader(train_dataset, batch_size=batch_size, shuffle=True),
+        val_loader=DataLoader(val_dataset, batch_size=batch_size, shuffle=False),
+        model_fn=lambda: LlamaModel(vocab_size, d_model, n_layers, n_heads, ffn_dim, seq_len, rope_theta),
+        # A rough starting point only, same caveat as char_lm_task's target:
+        # tune once real runs have been observed. ~4.5 nats/token is well
+        # above convergence for GPT-2-BPE at this scale/budget, chosen so
+        # "time to target" is reachable at all within a 0.15x-Chinchilla
+        # budget rather than an unreachable asymptotic value.
+        target_val_loss=4.5,
+        loss_fn=_lm_loss,
+        accuracy_fn=_lm_correct,
+    )
+
+
 TASK_FACTORIES = {
     "mnist_mlp": mnist_mlp_task,
     "cifar_cnn": cifar_cnn_task,
     "synthetic": synthetic_classification_task,
     "char_lm": char_lm_task,
     "induction_head": induction_head_task,
+    "llama_pretrain": llama_pretrain_task,
 }
 """Task-type name -> factory, the single source of truth `cli.py` and
 `fitness/parallel.py` both resolve a YAML config's `task.type` against (a

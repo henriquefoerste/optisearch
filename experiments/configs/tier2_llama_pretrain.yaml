@@ -1,0 +1,102 @@
+# Real Llama-style pretraining, at the FULL chinchilla_multiplier=0.15
+# budget the whole task is nominally built around -- see
+# `fitness/tasks.py::llama_pretrain_task`'s docstring for the full rationale
+# (Wen et al.'s "Fantastic Pretraining Optimizers and Where to Find Them"
+# I/II) and `fitness/llama.py`'s docstring for why the architecture below is
+# this project's own reasonable choice, not a reproduction of either paper's
+# exact (unpublished) architecture.
+#
+# THIS IS TOO EXPENSIVE TO RUN THE WHOLE SEARCH LOOP AT (see the wall-clock
+# estimate below) -- use `tier2_llama_pretrain_search.yaml` (much smaller
+# chinchilla_multiplier, same architecture/data) for the actual evolutionary
+# search, and reserve this config for a one-off, higher-fidelity FINAL check
+# of whatever genome that search converges on (point `task.type` at the same
+# `llama_pretrain`, plug the winning genome in by hand / via a small script
+# that loads it from telemetry and calls `fitness.evaluator.evaluate`
+# directly -- this config's `evolution:` block below is only meaningful if
+# you do want to run a full (expensive) search with it regardless).
+#
+# THIS IS NOT A TIER1-CHEAP TASK. Measured on an RTX 3060 (12GB, fp32,
+# TF32 matmuls enabled) with THIS module's actual model + a real optimizer
+# genome compiled from the library: throughput scales with batch_size (not
+# yet compute-saturated even at the largest batch that fits in 12GB) and
+# peak memory scales roughly linearly too -- batch_size=8 already OOMs on
+# 12GB (~14-15GB needed), extrapolating the same slope to a 40GB A100 puts
+# batch_size=32 at roughly 60-70GB, i.e. IT WOULD LIKELY OOM even there.
+# batch_size=16 below (~35GB extrapolated peak) is a safer fit with headroom
+# for CUDA context/allocator overhead; this hasn't been measured directly on
+# an A100, so treat it as a starting point, not a guarantee -- watch the
+# first real run's memory and back off further if needed.
+#
+# At batch_size=16 * seq_len=1024 = 16384 tokens/step, chinchilla_multiplier
+# =0.15 (~392M training tokens) is ~23,900 steps for ONE seed of ONE
+# candidate. Throughput measured on the 3060 (fp32/TF32) was ~7000-7500
+# tokens/s and STILL RISING with batch size there (memory-limited before
+# compute-limited on a 12GB card) -- extrapolating to an A100's ~5-8x
+# TF32-throughput and ~5.7x memory-bandwidth advantage (not directly
+# measured -- no A100 was available to benchmark) suggests roughly
+# 2-4 HOURS per candidate/seed, but treat that as a rough band, not a
+# committed number, until you've timed one real run there. Run
+# `tier2_llama_pretrain_smoke.yaml` FIRST on the target machine (a few
+# minutes) to confirm the whole pipeline (data shards present, model
+# compiles, an optimizer genome trains without diverging, no OOM) before
+# starting this one -- population_size/generations below are deliberately
+# small (30 evaluations total) because even at 2-4h each this is already a
+# multi-day run; do not raise them without doing that arithmetic first, and
+# don't raise batch_size back toward 32 without re-checking memory headroom
+# on the actual machine.
+#
+# Needs `data/fineweb10B/` populated first:
+#   python scripts/prepare_fineweb10b.py --num-train-shards 4 --out-dir data/fineweb10B
+# (needs internet; see envs_cluster/fineweb10B/README.md if the machine
+# running the search itself has none).
+
+task:
+  type: llama_pretrain
+  kwargs:
+    data_dir: data/fineweb10B
+    seq_len: 1024
+    d_model: 768
+    n_layers: 13
+    n_heads: 12
+    ffn_dim: 2048
+    vocab_size: 50304
+    batch_size: 16  # see the note above -- 32 risks OOM even on a 40GB A100 at fp32 with no gradient checkpointing
+    val_windows: 256
+    chinchilla_multiplier: 0.15
+    seed: 0
+
+evolution:
+  population_size: 6
+  generations: 5
+  lr: 0.0006  # a reasonable starting LR for a ~130M transformer; retune once you've observed real runs
+  seeds: [0]  # one seed per candidate -- multi-seed averaging at this per-eval cost is a deliberate later upgrade
+  epochs: 1  # single-epoch pretraining over the fixed token budget -- see the task's docstring, not a typo
+  max_wall_time_s: 14400.0  # 4h/candidate ceiling; a candidate that's merely slow gets cut off, not left to run forever
+  device: cuda
+  tournament_k: 2
+  elite_count: 1
+  immigrant_count: 1
+  crossover_prob: 0.3
+  num_workers: 1  # GPU-bound at this model size, unlike tier1 -- see fitness/parallel.py's docstring for when >1 helps
+  max_operator_attempts: 5
+  max_genome_depth: 6
+  task_tier: tier2_llama_pretrain
+  rng_seed: 0
+
+operators:
+  mutation: "optisearch.evolution.mutation:RandomMutation"
+  crossover: "optisearch.evolution.crossover:RandomCrossover"
+  immigrant: "optisearch.evolution.immigrant:RandomImmigrantGenerator"
+  # To use the LLM-driven operators instead (see README.md's "LLM-driven
+  # operators" section for the OPTISEARCH_LLM_* env vars that configure
+  # them), swap in:
+  #   crossover: "optisearch.evolution.crossover:LLMCrossoverOperator"
+  #   immigrant: "optisearch.evolution.immigrant:LLMImmigrantGenerator"
+
+fitness_weights:
+  performance: 1.0
+  diverged_penalty: 10.0
+
+telemetry:
+  path: experiments/runs/tier2_llama_pretrain.jsonl

@@ -41,7 +41,6 @@ on them unmodified.
 from __future__ import annotations
 
 import argparse
-import dataclasses
 import json
 import multiprocessing
 import random
@@ -379,13 +378,6 @@ def main() -> None:
         "default (0.2) is the point here: islands should now hold genuinely different topologies, so "
         "recombination is worth favoring over point mutation for this phase.",
     )
-    parser.add_argument(
-        "--complexity-weight",
-        type=float,
-        default=None,
-        help="Override ObjectiveWeights.complexity for every phase (islands + merge). Leave unset to "
-        "keep the base config's value.",
-    )
     parser.add_argument("--rng-seed-base", type=int, default=None, help="Defaults to the base config's rng_seed")
     parser.add_argument("--tag", default=None, help="Defaults to the base config's task_tier + '_islands'")
     parser.add_argument("--out-dir", default="experiments/runs")
@@ -419,8 +411,6 @@ def main() -> None:
     crossover_op = _resolve_operator(crossover_path)
 
     weights = ObjectiveWeights(**cfg["fitness_weights"]) if "fitness_weights" in cfg else DEFAULT_WEIGHTS
-    if args.complexity_weight is not None:
-        weights = dataclasses.replace(weights, complexity=args.complexity_weight)
 
     island_population = args.island_population or base_evo_cfg.get("population_size", 32)
     rng_seed_base = args.rng_seed_base if args.rng_seed_base is not None else base_evo_cfg.get("rng_seed", 0)

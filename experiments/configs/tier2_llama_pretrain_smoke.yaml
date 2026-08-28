@@ -1,0 +1,55 @@
+# Fast sanity check for the llama_pretrain task/pipeline -- run this FIRST,
+# before tier2_llama_pretrain.yaml's real (multi-day) search, to confirm on
+# the actual target machine that: the fineweb10B shards are present and
+# readable, the model builds and trains without shape errors, and a genome
+# actually reduces loss. A few minutes on a GPU, not hours.
+#
+# vocab_size is intentionally NOT shrunk along with the rest of the
+# architecture: the real GPT-2 BPE token ids in the fineweb10B shards go up
+# to 50256 regardless of model size, so the embedding table always needs to
+# cover that range or `nn.Embedding` will index out of bounds on real data.
+
+task:
+  type: llama_pretrain
+  kwargs:
+    data_dir: data/fineweb10B
+    seq_len: 256
+    d_model: 64
+    n_layers: 2
+    n_heads: 4
+    ffn_dim: 128
+    vocab_size: 50304
+    batch_size: 16
+    val_windows: 32
+    chinchilla_multiplier: 0.01
+    seed: 0
+
+evolution:
+  population_size: 3
+  generations: 1
+  lr: 0.001
+  seeds: [0]
+  epochs: 1
+  max_wall_time_s: 600.0
+  device: cuda
+  tournament_k: 2
+  elite_count: 1
+  immigrant_count: 0
+  crossover_prob: 0.3
+  num_workers: 1
+  max_operator_attempts: 5
+  max_genome_depth: 6
+  task_tier: tier2_llama_pretrain_smoke
+  rng_seed: 0
+
+operators:
+  mutation: "optisearch.evolution.mutation:RandomMutation"
+  crossover: "optisearch.evolution.crossover:RandomCrossover"
+  immigrant: "optisearch.evolution.immigrant:RandomImmigrantGenerator"
+
+fitness_weights:
+  performance: 1.0
+  diverged_penalty: 10.0
+
+telemetry:
+  path: experiments/runs/tier2_llama_pretrain_smoke.jsonl
