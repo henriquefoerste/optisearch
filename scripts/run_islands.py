@@ -159,6 +159,8 @@ def _seed_checkpoint(
     individuals = [
         Individual(genome, parent_ids=[], operator_applied=operator_label) for genome in population
     ]
+    for ind in individuals:
+        loop._archive_genome(ind.genome)
     _write_checkpoint(
         loop.config.checkpoint_path,
         run_id=loop.run_id,
@@ -167,6 +169,7 @@ def _seed_checkpoint(
         fingerprint=loop._checkpoint_fingerprint,
         population=individuals,
         rng=loop.rng,
+        seen_fingerprints=loop._seen_fingerprints,
     )
 
 

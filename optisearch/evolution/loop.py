@@ -26,6 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import cast
 
+from optisearch.dsl.canonicalize import canonical_fingerprint
 from optisearch.dsl.genome import OptimizerGenome
 from optisearch.dsl.nodes import count_nodes, tree_depth
 from optisearch.dsl.validate import DEFAULT_DRY_RUN_STEPS, validate_genome
@@ -152,6 +153,19 @@ def _genome_complexity(genome: OptimizerGenome) -> dict[str, int]:
     }
 
 
+def _eval_payload(
+    lr: float, seeds: list[int], epochs: int, max_wall_time_s: float, device: str, task_identity: list
+) -> dict:
+    return {
+        "lr": lr,
+        "seeds": list(seeds),
+        "epochs": epochs,
+        "max_wall_time_s": max_wall_time_s,
+        "device": device,
+        "task_identity": task_identity,
+    }
+
+
 def _eval_cache_key(
     genome: OptimizerGenome,
     lr: float,
@@ -170,22 +184,38 @@ def _eval_cache_key(
     converges -- share a cache entry regardless of their `name`/`metadata`
     lineage labels or which INERT hyperparameter values they happen to
     carry."""
-    eval_payload = {
-        "lr": lr,
-        "seeds": list(seeds),
-        "epochs": epochs,
-        "max_wall_time_s": max_wall_time_s,
-        "device": device,
-        "task_identity": task_identity,
-    }
-    return genome.fingerprint() + "|" + json.dumps(eval_payload, sort_keys=True)
+    payload = _eval_payload(lr, seeds, epochs, max_wall_time_s, device, task_identity)
+    return genome.fingerprint() + "|" + json.dumps(payload, sort_keys=True)
+
+
+def _canonical_eval_cache_key(
+    genome: OptimizerGenome,
+    lr: float,
+    seeds: list[int],
+    epochs: int,
+    max_wall_time_s: float,
+    device: str,
+    task_identity: list,
+) -> str:
+    """Same shape as `_eval_cache_key`, keyed by `canonical_fingerprint()`
+    (see `dsl/canonicalize.py`) instead of the raw `fingerprint()`. Lets
+    `_evaluate_generation` reuse an already-trained genome's metrics for a
+    DIFFERENT-looking genome that happens to be behaviorally identical (a
+    `Lerp` mixing coefficient collapsed to a 0/1 boundary), without
+    requiring the two to share an exact tree -- see `_evaluate_generation`
+    for why this is a cache lookup, not an admission-time rejection like
+    `EvolutionLoop._is_duplicate`."""
+    payload = _eval_payload(lr, seeds, epochs, max_wall_time_s, device, task_identity)
+    return canonical_fingerprint(genome) + "|" + json.dumps(payload, sort_keys=True)
 
 
 # Bumped whenever the checkpoint payload shape changes; a checkpoint written
 # by a different schema version is refused outright rather than partially
 # decoded, since a silent partial-read could hand `run()` a corrupt
 # population/RNG state.
-CHECKPOINT_SCHEMA_VERSION = 1
+# v2: added `seen_fingerprints` (the run-wide dedup archive -- see
+# `EvolutionLoop._archive_genome`/`_is_duplicate`) to the payload.
+CHECKPOINT_SCHEMA_VERSION = 2
 
 
 def _rng_state_to_str(rng: random.Random) -> str:
@@ -204,6 +234,7 @@ class _Checkpoint:
     fingerprint: dict
     population: list[Individual]
     rng_state: tuple
+    seen_fingerprints: set[str]
 
 
 def _write_checkpoint(
@@ -215,6 +246,7 @@ def _write_checkpoint(
     fingerprint: dict,
     population: list[Individual],
     rng: random.Random,
+    seen_fingerprints: set[str],
 ) -> None:
     payload = {
         "schema_version": CHECKPOINT_SCHEMA_VERSION,
@@ -235,6 +267,14 @@ def _write_checkpoint(
             }
             for ind in population
         ],
+        # The run-wide dedup archive (both `fingerprint()` and
+        # `canonical_fingerprint()` of every genome accepted so far -- see
+        # `EvolutionLoop._archive_genome`/`_is_duplicate`), so a resumed run
+        # keeps rejecting repeats of genomes from BEFORE the resume, not
+        # just the current population. `_canonical_eval_cache` is NOT
+        # persisted here -- deliberately, see that field's docstring
+        # (in-memory-only, same as `_eval_cache`).
+        "seen_fingerprints": sorted(seen_fingerprints),
     }
     tmp_path = f"{path}.tmp"
     with open(tmp_path, "w") as f:
@@ -269,6 +309,7 @@ def _load_checkpoint(path: str) -> _Checkpoint:
         fingerprint=payload["fingerprint"],
         population=population,
         rng_state=_rng_state_from_str(payload["rng_state"]),
+        seen_fingerprints=set(payload.get("seen_fingerprints", [])),
     )
 
 
@@ -325,6 +366,33 @@ class EvolutionLoop:
         # `_eval_cache_key`'s docstring).
         self._eval_cache: dict[str, CandidateMetrics] = {}
 
+        # Same idea as `_eval_cache`, keyed by `_canonical_eval_cache_key`
+        # (canonical_fingerprint()-based) instead: reuses a genome's metrics
+        # for a DIFFERENT-tree genome that is behaviorally identical after
+        # collapsing a degenerate `Lerp` boundary (see `dsl/canonicalize.py`).
+        # `_is_duplicate` already rejects a canonical duplicate from being
+        # ADMITTED as a new immigrant/crossover/mutation child, so in the
+        # common case this cache never even gets consulted for those -- it
+        # exists for the one path admission-time rejection can't cover:
+        # `init_population()` (population.py) builds generation 0 directly,
+        # with no archive yet to check against, so two coincidentally
+        # canonically-equal genomes CAN both land in the initial population.
+        # Without this, that pair would each pay full training cost for a
+        # result the other one already produced. Also in-memory only, not
+        # persisted across a checkpoint resume (same as `_eval_cache`).
+        self._canonical_eval_cache: dict[str, CandidateMetrics] = {}
+
+        # Run-wide dedup archive: both `fingerprint()` (exact architecture +
+        # hyperparameter-value repeats) and `canonical_fingerprint()`
+        # (behaviorally-equivalent repeats hiding behind a degenerate `Lerp`
+        # boundary, see `dsl/canonicalize.py`) of every genome ever accepted
+        # into a population this run -- see `_is_duplicate`'s docstring for
+        # why both are rejected at admission, not just exact ones. Persisted
+        # across a checkpoint resume (`run()`/`_write_checkpoint`) so a
+        # restarted run keeps rejecting repeats of genomes evaluated before
+        # the restart, not just ones still in the current population.
+        self._seen_fingerprints: set[str] = set()
+
         self._parallel_evaluator: ParallelEvaluator | None = None
         if config.num_workers > 1:
             if task_spec is None:
@@ -334,6 +402,28 @@ class EvolutionLoop:
                 )
             task_type, task_kwargs = task_spec
             self._parallel_evaluator = ParallelEvaluator(task_type, task_kwargs, config.num_workers)
+
+    def _is_duplicate(self, genome: OptimizerGenome) -> bool:
+        """True if `genome` -- exactly (`fingerprint()`) or after collapsing
+        degenerate `Lerp` boundaries (`canonical_fingerprint()`, see
+        `dsl/canonicalize.py`) -- has already been accepted into this run.
+        Both count: an admitted canonical duplicate would occupy a
+        population/tournament-pool slot with a fitness tied to whatever it
+        collapsed to, which is exactly the "population re-converges on the
+        already-winning family" failure mode `RandomCrossover`'s own
+        docstring documents and the island model (`scripts/run_islands.py`)
+        exists to counter -- letting it in through the immigrant/crossover
+        door undoes that. The retry this triggers (bounded by
+        `max_operator_attempts`, see `_next_generation`/`_produce_offspring`)
+        gives the SAME operator another attempt at a genuinely distinct
+        genome rather than silently accepting a costume-different repeat."""
+        return genome.fingerprint() in self._seen_fingerprints or (
+            canonical_fingerprint(genome) in self._seen_fingerprints
+        )
+
+    def _archive_genome(self, genome: OptimizerGenome) -> None:
+        self._seen_fingerprints.add(genome.fingerprint())
+        self._seen_fingerprints.add(canonical_fingerprint(genome))
 
     def run(self) -> list[Individual]:
         cfg = self.config
@@ -360,6 +450,7 @@ class EvolutionLoop:
                 start_generation = checkpoint.next_generation
                 self.rng.setstate(checkpoint.rng_state)
                 self.run_id = checkpoint.run_id
+                self._seen_fingerprints = set(checkpoint.seen_fingerprints)
             else:
                 population = [
                     Individual(genome, parent_ids=[], operator_applied="seed")
@@ -393,6 +484,7 @@ class EvolutionLoop:
                         fingerprint=self._checkpoint_fingerprint,
                         population=population,
                         rng=self.rng,
+                        seen_fingerprints=self._seen_fingerprints,
                     )
                 if is_last_generation:
                     break
@@ -406,6 +498,14 @@ class EvolutionLoop:
         self, population: list[Individual], generation: int
     ) -> list[tuple[Individual, float]]:
         cfg = self.config
+        # Archive every genome about to be evaluated, including generation
+        # 0's seed/random population -- `_next_generation`/`_produce_offspring`
+        # already archive immigrants and crossover/mutation children as they
+        # accept them, so this line's only NEW contribution is generation 0
+        # (nothing else archives it), but it's harmless (idempotent, a set)
+        # to repeat for every other generation too.
+        for ind in population:
+            self._archive_genome(ind.genome)
         task_identity = cast(list, self._checkpoint_fingerprint["task_identity"])
         keys = [
             _eval_cache_key(ind.genome, cfg.lr, cfg.seeds, cfg.epochs, cfg.max_wall_time_s, cfg.device, task_identity)
@@ -414,9 +514,48 @@ class EvolutionLoop:
         all_metrics: list[CandidateMetrics | None] = [self._eval_cache.get(k) for k in keys]
         cache_hits = [m is not None for m in all_metrics]
 
+        # Canonical cache: `_is_duplicate` already keeps a canonical repeat
+        # (a `Lerp` mixing coefficient collapsed to a degenerate 0/1
+        # boundary, see `dsl/canonicalize.py`) from being ADMITTED as a new
+        # immigrant/crossover/mutation child -- but `init_population()`
+        # (population.py) builds generation 0 directly, with no archive yet
+        # to check against, so two coincidentally canonically-equal genomes
+        # CAN both reach this method together. Reuse metrics across an
+        # exact-fingerprint miss here too, so that pair still only pays for
+        # one real training run between them.
+        canonical_keys = [
+            _canonical_eval_cache_key(
+                ind.genome, cfg.lr, cfg.seeds, cfg.epochs, cfg.max_wall_time_s, cfg.device, task_identity
+            )
+            for ind in population
+        ]
+        for i, hit in enumerate(cache_hits):
+            if hit:
+                continue
+            canonical_hit = self._canonical_eval_cache.get(canonical_keys[i])
+            if canonical_hit is not None:
+                all_metrics[i] = canonical_hit
+                cache_hits[i] = True
+                self._eval_cache[keys[i]] = canonical_hit
+
         miss_indices = [i for i, hit in enumerate(cache_hits) if not hit]
         if miss_indices:
-            miss_genomes = [population[i].genome for i in miss_indices]
+            # Misses can ALSO be canonically equal to each other (the
+            # generation-0-coincidence case above, before either one has hit
+            # `_canonical_eval_cache` yet) -- group by canonical key and
+            # send only one representative per group to the (expensive) real
+            # evaluator, then broadcast its result to the rest of the group,
+            # instead of training every member of the group independently.
+            representative_index: dict[str, int] = {}
+            to_train_indices: list[int] = []
+            for i in miss_indices:
+                ck = canonical_keys[i]
+                if ck in representative_index:
+                    continue
+                representative_index[ck] = i
+                to_train_indices.append(i)
+
+            miss_genomes = [population[i].genome for i in to_train_indices]
             if self._parallel_evaluator is not None:
                 miss_metrics = self._parallel_evaluator.evaluate_all(
                     miss_genomes, cfg.lr, cfg.seeds, cfg.epochs, cfg.max_wall_time_s, cfg.device
@@ -426,9 +565,17 @@ class EvolutionLoop:
                     evaluate(genome, self.task, cfg.lr, cfg.seeds, cfg.epochs, cfg.max_wall_time_s, cfg.device)
                     for genome in miss_genomes
                 ]
-            for i, metrics in zip(miss_indices, miss_metrics):
+            for i, metrics in zip(to_train_indices, miss_metrics):
                 all_metrics[i] = metrics
                 self._eval_cache[keys[i]] = metrics
+                self._canonical_eval_cache[canonical_keys[i]] = metrics
+            for i in miss_indices:
+                if i in to_train_indices:
+                    continue
+                rep_metrics = all_metrics[representative_index[canonical_keys[i]]]
+                all_metrics[i] = rep_metrics
+                cache_hits[i] = True
+                self._eval_cache[keys[i]] = rep_metrics
         # Every slot is now filled, either from the cache or by the miss loop
         # above -- a distinct name (not reassigning `all_metrics`), since
         # mypy treats `list[T]` as invariant and won't narrow a variable's
@@ -488,16 +635,34 @@ class EvolutionLoop:
 
         immigrant_slots = min(cfg.immigrant_count, cfg.population_size - len(next_population))
         for _ in range(immigrant_slots):
-            genome = self.immigrant_op.generate(
-                self.rng,
-                context={
-                    "max_genome_depth": cfg.max_genome_depth,
-                    "max_operator_attempts": cfg.max_operator_attempts,
-                    "lr": cfg.lr,
-                    "dry_run_steps": cfg.dry_run_steps,
-                },
-            )
+            # Bounded retry, same budget as `_produce_offspring`'s own
+            # attempts: `ImmigrantGenerator.generate` returning a non-None
+            # genome only means IT succeeded internally (schema-valid,
+            # passed `validate_genome`) -- it has no way to know whether
+            # that genome (exactly, or after collapsing a degenerate `Lerp`
+            # boundary -- see `dsl/canonicalize.py`) is a repeat of
+            # something this run already accepted, so that check happens
+            # here instead, same as `_produce_offspring`'s crossover/mutation
+            # children below.
+            genome = None
+            for _attempt in range(cfg.max_operator_attempts):
+                candidate = self.immigrant_op.generate(
+                    self.rng,
+                    context={
+                        "max_genome_depth": cfg.max_genome_depth,
+                        "max_operator_attempts": cfg.max_operator_attempts,
+                        "lr": cfg.lr,
+                        "dry_run_steps": cfg.dry_run_steps,
+                    },
+                )
+                if candidate is None:
+                    continue
+                if self._is_duplicate(candidate):
+                    continue
+                genome = candidate
+                break
             if genome is not None:
+                self._archive_genome(genome)
                 next_population.append(Individual(genome, parent_ids=[], operator_applied="immigrant"))
 
         while len(next_population) < cfg.population_size:
@@ -570,6 +735,16 @@ class EvolutionLoop:
             if any(child_genome.fingerprint() == p.fingerprint() for p in clone_check_parents):
                 continue
 
+            # Broader than the parent-only check above: a repeat (exact OR
+            # canonical, see `dsl/canonicalize.py`) of ANY genome already
+            # accepted this run, not just this child's own parents (e.g.
+            # crossover re-deriving something an earlier generation's
+            # immigrant already contributed, or landing on a `Lerp` boundary
+            # that collapses it to something already tested). Same retry
+            # treatment as the check above.
+            if self._is_duplicate(child_genome):
+                continue
+
             # `max_depth=cfg.max_genome_depth`, not validate.py's own
             # DEFAULT_MAX_DEPTH=12 -- without this, the config's depth
             # budget was only ever honored by fresh generation
@@ -584,6 +759,7 @@ class EvolutionLoop:
             # `dry_run_steps=cfg.dry_run_steps` -- see `EvolutionConfig`'s
             # docstring for that field.
             if validate_genome(child_genome, max_depth=cfg.max_genome_depth, lr=cfg.lr, dry_run_steps=cfg.dry_run_steps):
+                self._archive_genome(child_genome)
                 return Individual(child_genome, parent_ids=parent_ids, operator_applied=operator_name)
 
         fallback = self.rng.choice([ind for ind, _ in scored])

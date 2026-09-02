@@ -4,6 +4,7 @@ import random
 import pytest
 
 from optisearch.evolution.crossover import RandomCrossover
+from optisearch.evolution.immigrant import ImmigrantGenerator
 from optisearch.evolution.loop import EvolutionConfig, EvolutionLoop, Individual, _write_checkpoint
 from optisearch.evolution.mutation import RandomMutation
 from optisearch.evolution.population import init_population
@@ -273,6 +274,129 @@ def test_immigrant_count_zero_matches_previous_behavior(tmp_path):
     assert all(r["operator_applied"] != "immigrant" for r in records)
 
 
+def test_is_duplicate_catches_both_exact_and_canonical_repeats(tmp_path):
+    task = synthetic_classification_task(seed=0)
+    config = EvolutionConfig(population_size=4, generations=1, lr=0.05, seeds=[0], epochs=1, device="cpu")
+    loop = EvolutionLoop(task, RandomMutation(), RandomCrossover(), Recorder(tmp_path / "t.jsonl"), config)
+
+    adamw = lib.adamw(weight_decay=0.0)
+    assert not loop._is_duplicate(adamw)
+    loop._archive_genome(adamw)
+    # Exact repeat (even a fresh instance, not the same object) IS blocked.
+    assert loop._is_duplicate(lib.adamw(weight_decay=0.0))
+    # Canonically-equal repeat: qhadam at nu1=nu2=1.0 collapses to exactly
+    # adamw's tree (see test_canonicalize.py) -- raw fingerprint differs, but
+    # `_is_duplicate` still rejects it: admitting it would occupy a
+    # population/tournament-pool slot with a fitness tied to whatever it
+    # collapsed to, re-creating the "population converges on the
+    # already-winning family" failure mode this dedup mechanism exists to
+    # avoid (see `_is_duplicate`'s docstring).
+    qhadam_degenerate = lib.qhadam(nu1=1.0, nu2=1.0, weight_decay=0.0)
+    assert qhadam_degenerate.fingerprint() != adamw.fingerprint()
+    assert loop._is_duplicate(qhadam_degenerate)
+    # A genuinely different genome is (obviously) not flagged either.
+    assert not loop._is_duplicate(lib.lion())
+
+
+def test_canonical_eval_cache_covers_generation_zero_coincidence(tmp_path, monkeypatch):
+    """`_is_duplicate` guards every immigrant/crossover/mutation child, but
+    NOT `init_population()`'s own random draw (see `_canonical_eval_cache`'s
+    docstring) -- two canonically-equal genomes CAN both land in generation
+    0 with no archive yet to check against. `_evaluate_generation` is called
+    directly here (bypassing `_next_generation`) specifically to reproduce
+    that scenario: two hand-built Individuals evaluated together, as if both
+    came straight out of `init_population()`."""
+    import optisearch.evolution.loop as loop_module
+
+    task = synthetic_classification_task(seed=0)
+    recorder = Recorder(tmp_path / "telemetry.jsonl")
+    config = EvolutionConfig(
+        population_size=2, generations=1, lr=0.05, seeds=[0], epochs=1, device="cpu", elite_count=0
+    )
+    loop = EvolutionLoop(task, RandomMutation(), RandomCrossover(), recorder, config)
+
+    adamw = lib.adamw(weight_decay=0.0)
+    qhadam_degenerate = lib.qhadam(nu1=1.0, nu2=1.0, weight_decay=0.0)
+    assert qhadam_degenerate.fingerprint() != adamw.fingerprint()
+
+    original_evaluate = loop_module.evaluate
+    call_count = {"n": 0}
+
+    def counting_evaluate(*args, **kwargs):
+        call_count["n"] += 1
+        return original_evaluate(*args, **kwargs)
+
+    monkeypatch.setattr(loop_module, "evaluate", counting_evaluate)
+
+    scored = loop._evaluate_generation(
+        [
+            Individual(adamw, parent_ids=[], operator_applied="seed"),
+            Individual(qhadam_degenerate, parent_ids=[], operator_applied="seed"),
+        ],
+        0,
+    )
+    # Only ONE real training call for the pair -- the second one's canonical
+    # fingerprint hits the cache the first one's real evaluation populated,
+    # even though nothing blocked either of them from being IN this
+    # generation together.
+    assert call_count["n"] == 1
+    assert scored[0][1] == scored[1][1]
+
+    records = {r["genome"]["name"]: r for r in recorder.load()}
+    assert records["adamw"]["cache_hit"] is False
+    assert records["qhadam"]["cache_hit"] is True
+
+
+class _RepeatingImmigrantGenerator(ImmigrantGenerator):
+    """Always proposes a clone of the same fixed genome -- used to verify
+    `_next_generation` rejects a duplicate immigrant instead of silently
+    accepting a repeat of something already in the run."""
+
+    def __init__(self, genome):
+        self._genome = genome
+
+    def generate(self, rng, context=None):
+        return self._genome.clone()
+
+
+def test_duplicate_immigrant_is_rejected_across_generations(tmp_path):
+    task = synthetic_classification_task(seed=0)
+    recorder = Recorder(tmp_path / "telemetry.jsonl")
+    # An unusual, distinctive genome unlikely to be produced by the random
+    # initial population by chance.
+    fixed_genome = lib.qhadam(nu1=0.31, nu2=0.62, weight_decay=0.0137)
+    config = EvolutionConfig(
+        population_size=6,
+        generations=3,
+        lr=0.05,
+        seeds=[0],
+        epochs=1,
+        max_wall_time_s=10.0,
+        device="cpu",
+        elite_count=1,
+        immigrant_count=2,
+        max_operator_attempts=5,
+        rng_seed=1,
+    )
+    loop = EvolutionLoop(
+        task,
+        RandomMutation(),
+        RandomCrossover(),
+        recorder,
+        config,
+        immigrant_op=_RepeatingImmigrantGenerator(fixed_genome),
+    )
+    loop.run()
+
+    records = recorder.load()
+    immigrant_records = [r for r in records if r["operator_applied"] == "immigrant"]
+    # The generator only ever proposes ONE distinct genome -- across the
+    # whole run (2 immigrant_slots/generation * 2 offspring-producing
+    # generations = up to 4 attempts), it must be accepted at most once,
+    # never re-accepted as a "new" immigrant once archived.
+    assert len(immigrant_records) == 1
+
+
 def test_evolution_loop_requires_task_spec_for_parallel_workers(tmp_path):
     task = synthetic_classification_task(seed=0)
     config = EvolutionConfig(population_size=4, generations=1, device="cpu", num_workers=2)
@@ -360,6 +484,7 @@ def test_evolution_loop_checkpoint_resume_skips_completed_generations(tmp_path):
         fingerprint=crashed_loop._checkpoint_fingerprint,
         population=next_population,
         rng=crashed_loop.rng,
+        seen_fingerprints=crashed_loop._seen_fingerprints,
     )
 
     resumed_recorder = Recorder(tmp_path / "resumed.jsonl")
@@ -406,6 +531,7 @@ def test_evolution_loop_checkpoint_rejects_fingerprint_mismatch_by_default(tmp_p
         fingerprint={"population_size": 999, "task_identity": ["different_task", {}]},
         population=mismatched_population,
         rng=random.Random(0),
+        seen_fingerprints=set(),
     )
 
     strict_loop = EvolutionLoop(
