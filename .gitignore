@@ -11,3 +11,7 @@ envs_cluster/
 # results, not source. Keep experiment CONFIGS (experiments/configs/) out of
 # this rule.
 experiments/runs/
+
+# Rendered run animations (scripts/render_run_animation.py output) -- large
+# generated media (manim partial movie files, svgs, final mp4s), not source.
+experiments/animations/

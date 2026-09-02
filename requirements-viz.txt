@@ -1,0 +1,9 @@
+# Optional: only needed for scripts/render_run_animation.py.
+# pip install -r requirements-viz.txt
+#
+# manim (Manim Community Edition) also needs system Cairo/Pango and ffmpeg,
+# which pip cannot install for you:
+#   Debian/Ubuntu: sudo apt install libcairo2-dev libpango1.0-dev ffmpeg pkg-config
+#   macOS:         brew install cairo pango ffmpeg pkg-config
+# See https://docs.manim.community/en/stable/installation.html for other platforms.
+manim>=0.18,<1
