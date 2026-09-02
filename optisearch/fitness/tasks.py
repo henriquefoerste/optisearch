@@ -168,6 +168,135 @@ def cifar_cnn_task(
     )
 
 
+class _CifarBasicBlock(nn.Module):
+    """He et al. 2016 basic residual block (3x3 -> BN -> ReLU -> 3x3 -> BN,
+    plus a 1x1-conv shortcut only when the block changes shape/stride)."""
+
+    def __init__(self, in_channels: int, out_channels: int, stride: int = 1):
+        super().__init__()
+        self.conv1 = nn.Conv2d(in_channels, out_channels, 3, stride=stride, padding=1, bias=False)
+        self.bn1 = nn.BatchNorm2d(out_channels)
+        self.conv2 = nn.Conv2d(out_channels, out_channels, 3, stride=1, padding=1, bias=False)
+        self.bn2 = nn.BatchNorm2d(out_channels)
+        self.relu = nn.ReLU(inplace=True)
+        if stride != 1 or in_channels != out_channels:
+            self.shortcut: nn.Module = nn.Sequential(
+                nn.Conv2d(in_channels, out_channels, 1, stride=stride, bias=False),
+                nn.BatchNorm2d(out_channels),
+            )
+        else:
+            self.shortcut = nn.Identity()
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        out = self.relu(self.bn1(self.conv1(x)))
+        out = self.bn2(self.conv2(out))
+        return self.relu(out + self.shortcut(x))
+
+
+class _CifarResNet(nn.Module):
+    """He et al. 2016 Sec 4.2's CIFAR-specific ResNet, NOT
+    `torchvision.models.resnet18` -- the torchvision/ImageNet variant opens
+    with a 7x7 stride-2 conv plus a stride-2 maxpool, which throws away 16x
+    of a 32x32 CIFAR image's resolution before a single residual block sees
+    it (it's tuned for 224x224 input). This one uses the paper's own 3x3
+    stride-1 stem instead (`self.stem`) and three stages of `n` basic blocks
+    each, downsampling only at the start of stages 2 and 3.
+
+    `depth = 6n + 2` (one stem conv + `3 * n` blocks * 2 convs each + one FC)
+    is the paper's own parameterization -- `n=3` is ResNet-20 (~0.27M params
+    at `base_channels=16`), this task's default: small enough that several
+    copies fit comfortably alongside each other in one GPU's memory, which is
+    the whole point of this task existing (see `cifar100_resnet_task`'s
+    docstring) -- `n=5`/`n=9` give the paper's ResNet-32/ResNet-56 if a
+    config wants a bigger model instead.
+    """
+
+    def __init__(self, num_classes: int = 100, n: int = 3, base_channels: int = 16):
+        super().__init__()
+        self.stem = nn.Sequential(
+            nn.Conv2d(3, base_channels, 3, padding=1, bias=False),
+            nn.BatchNorm2d(base_channels),
+            nn.ReLU(inplace=True),
+        )
+        c1, c2, c3 = base_channels, base_channels * 2, base_channels * 4
+        self.stage1 = self._make_stage(base_channels, c1, n, stride=1)
+        self.stage2 = self._make_stage(c1, c2, n, stride=2)
+        self.stage3 = self._make_stage(c2, c3, n, stride=2)
+        self.pool = nn.AdaptiveAvgPool2d(1)
+        self.fc = nn.Linear(c3, num_classes)
+
+    @staticmethod
+    def _make_stage(in_channels: int, out_channels: int, num_blocks: int, stride: int) -> nn.Sequential:
+        blocks = [_CifarBasicBlock(in_channels, out_channels, stride)]
+        blocks += [_CifarBasicBlock(out_channels, out_channels, 1) for _ in range(num_blocks - 1)]
+        return nn.Sequential(*blocks)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        x = self.stem(x)
+        x = self.stage1(x)
+        x = self.stage2(x)
+        x = self.stage3(x)
+        return self.fc(self.pool(x).flatten(1))
+
+
+# torchvision's own CIFAR-100 channel statistics (train-set mean/std),
+# standard practice for this dataset -- `cifar_cnn_task` skips normalization
+# entirely (its tiny `_SmallCNN` has no BatchNorm to interact badly with
+# unnormalized input); this task's ResNet is BatchNorm-heavy throughout, so
+# starting from roughly zero-centered, unit-variance input matters more here.
+_CIFAR100_MEAN = (0.5071, 0.4865, 0.4409)
+_CIFAR100_STD = (0.2673, 0.2564, 0.2762)
+
+
+def cifar100_resnet_task(
+    data_dir: str = "./data",
+    subset_size: int = 8000,
+    val_size: int = 1000,
+    batch_size: int = 128,
+    resnet_n: int = 3,  # depth = 6n + 2; n=3 -> ResNet-20, see _CifarResNet
+    base_channels: int = 16,
+    seed: int = 0,
+) -> ProxyTask:
+    """CIFAR-100 (100 classes, same 32x32x3 images as CIFAR-10) trained with
+    a real `_CifarResNet`, not `cifar_cnn_task`'s tiny hand-rolled `_SmallCNN`.
+
+    This task exists specifically to prototype evaluating MULTIPLE optimizer
+    candidates concurrently on a real, GPU-compute-bound model. Per
+    `fitness/parallel.py`'s module docstring, every OTHER task in this file
+    is so small that one candidate's wall-clock is dominated by the DSL's
+    Python-level tree-walk between kernel launches, not GPU FLOPs -- so
+    `ParallelEvaluator`'s process-pool concurrency mostly just overlaps CPU
+    work across workers there, not actual GPU compute. A real conv net's
+    conv/BatchNorm-heavy forward+backward pass is where concurrent GPU
+    kernel execution across worker processes starts to matter for real
+    throughput -- see the `tier2_cifar100_resnet_*` configs' headers for how
+    to measure that on this machine before assuming it'll hold on an A100.
+
+    No data augmentation (random crop/flip) on purpose, matching every other
+    task in this file: this project compares optimizers against EACH OTHER
+    on a fixed, reproducible data slice, not against publishing a SOTA
+    accuracy number, so augmentation would only add training-noise variance
+    across candidates without changing which optimizer looks better.
+    """
+    from torchvision import datasets, transforms
+
+    transform = transforms.Compose(
+        [transforms.ToTensor(), transforms.Normalize(_CIFAR100_MEAN, _CIFAR100_STD)]
+    )
+    full_train = datasets.CIFAR100(data_dir, train=True, download=True, transform=transform)
+    train_loader, val_loader = _fixed_subset_loaders(full_train, subset_size, val_size, batch_size, seed)
+    return ProxyTask(
+        name="cifar100_resnet",
+        train_loader=train_loader,
+        val_loader=val_loader,
+        model_fn=lambda: _CifarResNet(num_classes=100, n=resnet_n, base_channels=base_channels),
+        # ln(100) ~= 4.605 is the random-guess loss; 3.0 is just "clearly
+        # learning something", an unverified starting point same as every
+        # other task's target_val_loss here -- tune once real runs exist.
+        target_val_loss=3.0,
+    )
+
+
 class _CausalSelfAttention(nn.Module):
     def __init__(self, d_model: int, n_heads: int):
         super().__init__()
@@ -559,6 +688,7 @@ def llama_pretrain_task(
 TASK_FACTORIES = {
     "mnist_mlp": mnist_mlp_task,
     "cifar_cnn": cifar_cnn_task,
+    "cifar100_resnet": cifar100_resnet_task,
     "synthetic": synthetic_classification_task,
     "char_lm": char_lm_task,
     "induction_head": induction_head_task,

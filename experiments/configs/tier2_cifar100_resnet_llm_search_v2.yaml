@@ -1,0 +1,89 @@
+# Same task/operators as tier2_cifar100_resnet_llm_search.yaml, new
+# population composition and a much bigger run:
+#
+#   20% elite / 50% immigrant / 30% crossover, no plain-mutation slot.
+#
+# population_size: 60 gives exact integers for that split:
+#   elite_count=12 (20%), immigrant_count=30 (50%), remaining 18 slots (30%)
+#   filled by `_produce_offspring` -- crossover_prob: 1.0 means EVERY one of
+#   those 18 attempts crossover, never plain mutation (same mechanism as the
+#   v1 config: `operators.mutation` below only ever fires as a same-parent
+#   fallback, loop.py:520-530).
+#
+# elite_count=12/60=20% is LOWER selection pressure than the v1 config's 30%
+# (P(>=1 elite in a k=3 tournament draw): 1 - C(48,3)/C(60,3) ~= 49.5%, down
+# from ~68% at 6/20) -- less crowding of the tournament pool by already-
+# winning genomes, which should let immigrants compete more fairly. This
+# does NOT fix the two gaps flagged in conversation on 2026-09-01 though:
+#   (a) no fingerprint-based dedup of immigrants/crossover children against
+#       the current population or the run's evaluation history -- the LLM
+#       can (and in the source run, appears to) re-derive the same genome
+#       repeatedly across generations without detection.
+#   (b) no check for numerically-degenerate hyperparameter values collapsing
+#       a "novel" subtree to a no-op (e.g. a QHAdam-style Lerp with its beta
+#       hyperparameter at 1.0 or 0.0, which makes that mixing term behave
+#       identically to plain Adam regardless of how different the tree
+#       looks) -- observed directly in the source run's top-15, where every
+#       genome had nu2=1.0.
+#   Bigger population_size/generations here means MORE volume of this same
+#   redundancy, not less -- worth adding a dedup/degeneracy check to
+#   immigrant.py/crossover.py before trusting this run's "novel" genomes are
+#   actually distinct from each other or from the known-optimizer library.
+#
+# Evaluation volume: population_size(60) * generations(50) = up to 3000
+# candidate-slots total, ~10x the v1 config's 20*15=300. With immigrant_count
+# =30 and up to 18 crossover attempts BOTH LLM-driven (LLMImmigrantGenerator/
+# LLMCrossoverOperator), that's up to 48 Ollama calls/generation * 50
+# generations = up to 2400 LLM calls over the run, entirely sequential
+# (num_workers: 1, same as v1 -- this is the branch without GPU-parallel
+# evaluation). Ollama call latency here is UNMEASURED (depends on which
+# model -- 7B default vs 32B via OPTISEARCH_LLM_MODEL -- and what hardware
+# serves it); time a single generation on the target machine before trusting
+# this budget completes in a reasonable wall-clock window for an unattended
+# run.
+#
+# Everything else (task shape, LLM env vars, fallback-to-Random behavior on
+# Ollama failure) is unchanged from tier2_cifar100_resnet_llm_search.yaml --
+# see that file's header for the full explanation.
+
+task:
+  type: cifar100_resnet
+  kwargs:
+    data_dir: ./data
+    subset_size: 8000
+    val_size: 1000
+    batch_size: 128
+    resnet_n: 3 # depth = 6n+2 -> ResNet-20, see _CifarResNet
+    seed: 0
+
+evolution:
+  population_size: 60
+  generations: 50
+  lr: 0.001
+  seeds: [0]
+  epochs: 3
+  max_wall_time_s: 300.0
+  device: cuda
+  tournament_k: 3
+  elite_count: 12 # 20% of population_size
+  immigrant_count: 30 # 50% of population_size
+  crossover_prob: 1.0 # remaining 18 slots (30%) -- always crossover, see header
+  num_workers: 1 # sequential on purpose -- see header
+  max_operator_attempts: 5
+  max_genome_depth: 6
+  dry_run_steps: 100
+  task_tier: tier2_cifar100_resnet_llm_search_v2
+  rng_seed: 1
+  checkpoint_path: experiments/runs/tier2_cifar100_resnet_llm_search_v2.ckpt.json
+
+operators:
+  mutation: "optisearch.evolution.mutation:RandomMutation" # only a same-parent fallback under crossover_prob=1.0, see header
+  crossover: "optisearch.evolution.crossover:LLMCrossoverOperator"
+  immigrant: "optisearch.evolution.immigrant:LLMImmigrantGenerator"
+
+fitness_weights:
+  performance: 1.0
+  diverged_penalty: 10.0
+
+telemetry:
+  path: experiments/runs/tier2_cifar100_resnet_llm_search_v2.jsonl

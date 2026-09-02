@@ -1,0 +1,111 @@
+# CIFAR-100 + ResNet-20 search, sequential (num_workers: 1 -- deliberately NOT
+# the GPU-parallelism prototype from the gpu-parallel-cifar100-resnet branch;
+# that work is stashed there, unrelated to this experiment), with a fixed
+# population composition and LLM-driven crossover/immigrants:
+#
+#   30% elite / 30% immigrant / 40% crossover, no plain-mutation slot.
+#
+# population_size: 20 gives exact integers for that split:
+#   elite_count=6 (30%), immigrant_count=6 (30%), remaining 8 slots (40%)
+#   filled by `_produce_offspring` -- crossover_prob: 1.0 means EVERY one of
+#   those 8 attempts crossover, never plain mutation (see loop.py's
+#   `_produce_offspring`: `attempt_crossover = rng.random() < crossover_prob`
+#   is unconditionally True at prob=1.0). `operators.mutation` below is still
+#   required (EvolutionLoop always needs a MutationOperator instance) but is
+#   only ever invoked as a same-parent-pair fallback (loop.py:520-530: if
+#   tournament_select happens to draw the SAME genome twice for parent_a/b,
+#   that one attempt falls back to mutation instead of a self-crossover) --
+#   not a real population source under this config, matching your 3-way
+#   split with no separate mutation category.
+#
+# elite_count=6/20=30% is on the high side of what this session's earlier
+# analysis flagged (tier2_cifar100_resnet_parallel_search.yaml's header,
+# gpu-parallel-cifar100-resnet branch): P(>=1 elite in a k=3 tournament
+# draw) ~= 1 - C(14,3)/C(20,3) ~= 68%, meaningfully more selection pressure
+# toward already-winning genomes than a lower elite_count would give. Kept
+# at 30% here since that's what you explicitly asked for, not overridden --
+# just flagging it's the same tradeoff as before (some risk of premature
+# convergence toward whatever the LLM crossover operator locks onto early).
+#
+# Crossover AND immigrants are LLM-driven (Qwen 7B via Ollama), not random:
+#   operators.crossover: LLMCrossoverOperator, operators.immigrant:
+#   LLMImmigrantGenerator (both existing, from this branch's LLM-immigrants
+#   session -- see HANDOFF.md). Both read OPTISEARCH_LLM_* env vars at
+#   call time (optisearch/evolution/llm_backend.py::backend_from_env()):
+#     OPTISEARCH_LLM_HOST        default http://localhost:11434
+#     OPTISEARCH_LLM_MODEL       default qwen2.5-coder:7b -- this project's
+#                                 established Qwen-7B tag (see
+#                                 tier2_llama_pretrain_search_v2.yaml), left
+#                                 at its default here rather than overridden
+#     OPTISEARCH_LLM_TIMEOUT     default 120s
+#     OPTISEARCH_LLM_TEMPERATURE default 0.7
+#   Both fall back to their Random* counterpart on any LLM failure (never
+#   raises, never returns an invalid genome -- see immigrant.py /
+#   crossover.py), so a flaky/unreachable Ollama degrades this run to
+#   effectively RandomCrossover/RandomImmigrantGenerator rather than
+#   crashing it -- but then you're not actually getting what you asked for,
+#   so CONFIRM Ollama is up and serving this model before trusting a run's
+#   results reflect LLM-driven operators:
+#     curl $OPTISEARCH_LLM_HOST/api/tags   # lists pulled models
+#   UNRESOLVED on this dev machine as of writing this config: the systemd
+#   ollama.service here is broken (permission error creating
+#   /usr/share/ollama, unrelated to this project) and no Qwen model is
+#   pulled yet -- `ollama pull qwen2.5-coder:7b` is a real ~4.7GB download,
+#   untested how long it takes on whatever machine actually runs this.
+#
+# Per-candidate timing here is UNMEASURED for this exact shape (subset_size,
+# epochs=3, resnet_n=3) -- the closest real number is
+# tier2_cifar100_resnet_parallel_search.yaml's benchmark (RTX 3060,
+# subset_size=4000-6000, 1 epoch: ~1.9-2.4s/candidate sequentially), so
+# subset_size=8000/epochs=3 here is roughly 6x that -> a rough ~11-14s/
+# candidate GUESS, not measured -- plus whatever wall-clock the LLM calls
+# themselves add for the 6 immigrant + up to 8 crossover slots/generation,
+# entirely unmeasured (depends on Ollama's own token-generation speed on
+# whatever hardware serves it, and Ollama sharing this GPU with training
+# would contend for the same 12GB on the dev machine -- worth running
+# Ollama CPU-only here, or on a separate machine/the A100 server itself, if
+# that contention shows up as slowdowns or OOMs). Get a real number (e.g.
+# time a single generation) before trusting the population_size=20 /
+# generations=15 budget below for an unattended run.
+
+task:
+  type: cifar100_resnet
+  kwargs:
+    data_dir: ./data
+    subset_size: 8000
+    val_size: 1000
+    batch_size: 128
+    resnet_n: 3 # depth = 6n+2 -> ResNet-20, see _CifarResNet
+    seed: 0
+
+evolution:
+  population_size: 20
+  generations: 15
+  lr: 0.001
+  seeds: [0]
+  epochs: 3
+  max_wall_time_s: 300.0
+  device: cuda
+  tournament_k: 3
+  elite_count: 6 # 30% of population_size
+  immigrant_count: 6 # 30% of population_size
+  crossover_prob: 1.0 # remaining 8 slots (40%) -- always crossover, see header
+  num_workers: 1 # sequential on purpose -- see header
+  max_operator_attempts: 5
+  max_genome_depth: 6
+  dry_run_steps: 100 # see cifar100_resnet_task's multi-epoch reasoning in tier2_cifar100_resnet_parallel_search.yaml
+  task_tier: tier2_cifar100_resnet_llm_search
+  rng_seed: 1
+  checkpoint_path: experiments/runs/tier2_cifar100_resnet_llm_search.ckpt.json
+
+operators:
+  mutation: "optisearch.evolution.mutation:RandomMutation" # only a same-parent fallback under crossover_prob=1.0, see header
+  crossover: "optisearch.evolution.crossover:LLMCrossoverOperator"
+  immigrant: "optisearch.evolution.immigrant:LLMImmigrantGenerator"
+
+fitness_weights:
+  performance: 1.0
+  diverged_penalty: 10.0
+
+telemetry:
+  path: experiments/runs/tier2_cifar100_resnet_llm_search.jsonl
