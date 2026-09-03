@@ -180,10 +180,19 @@ def _extract_hypothesis_name(hypothesis: str) -> str:
     `build_theorist_prompt`'s labeled format) for `avoid_titles` tracking.
     Falls back to a truncated prefix of the whole hypothesis if the model
     didn't follow the format -- this is only used to nudge future Theorist
-    calls away from repeats, not parsed for correctness anywhere."""
+    calls away from repeats, not parsed for correctness anywhere. Strips a
+    single layer of markdown bold (`**NAME:** X**` -> `X`) before and after
+    the colon -- Round 2 tuning found this is the model's most common way of
+    not following the "plain text, no markdown" instruction verbatim, and
+    the un-stripped `**` noise was polluting `avoid_titles` with near-
+    duplicate-looking entries (`"** ExpDecayAdam"` vs `"ExpDecayAdam**"`).
+    Doesn't handle doubled/nested bold (`"** **X** **"`) -- a rarer case,
+    left to the truncated-prefix fallback rather than a full markdown
+    parser for what is only a cosmetic tracking field."""
     for line in hypothesis.splitlines():
-        if line.strip().upper().startswith("NAME:"):
-            return line.split(":", 1)[1].strip()
+        stripped = line.strip().strip("*").strip()
+        if stripped.upper().startswith("NAME:"):
+            return stripped.split(":", 1)[1].strip().strip("*").strip()
     return hypothesis[:40].strip()
 
 

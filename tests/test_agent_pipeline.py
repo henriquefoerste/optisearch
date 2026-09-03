@@ -197,6 +197,11 @@ def test_extract_hypothesis_name_falls_back_when_no_name_line():
     assert _extract_hypothesis_name("no labeled format here") == "no labeled format here"
 
 
+def test_extract_hypothesis_name_strips_markdown_bold():
+    # Real, observed model output despite the "plain text" instruction -- see Round 2 tuning report.
+    assert _extract_hypothesis_name("**NAME:** ExpDecayAdam**\n\nCORE IDEA: blah") == "ExpDecayAdam"
+
+
 # --- _repair_numeric_literal_keys (Round 2 finding: schema guarantees a *_key/key field is a STRING, not that it's a
 # real declared hyperparams name -- the model sometimes writes the literal number itself, e.g. Const(key="0.0")) ----
 
