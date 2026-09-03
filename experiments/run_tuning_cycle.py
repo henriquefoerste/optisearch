@@ -52,7 +52,7 @@ for i in range(N):
             break
 
     t0 = time.time()
-    designed = designer.design(hypothesis, max_depth=6, lr=0.001, dry_run_steps=10, max_attempts=2)
+    designed = designer.design(hypothesis, max_depth=6, lr=0.001, dry_run_steps=10, max_attempts=3)
     rec["designer_s"] = time.time() - t0
     if designed is None:
         rec["stage_reached"] = "designer_failed"
