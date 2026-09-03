@@ -148,9 +148,25 @@ class CompiledOptimizer(torch.optim.Optimizer):
 
 
 def compile(genome: OptimizerGenome, params, lr: float, **overrides) -> CompiledOptimizer:
-    """Build a `CompiledOptimizer` from a genome. `overrides` take
-    precedence over `genome.hyperparams` (e.g. for hyperparameter sweeps
-    without touching the genome itself)."""
+    """Build a `CompiledOptimizer` from a genome. `lr` is the CALLER's
+    default learning rate (typically an experiment-wide value like
+    `EvolutionConfig.lr`) -- but if `genome.hyperparams` itself carries an
+    `"lr"` entry, THAT value wins instead, exactly the same
+    read-directly-off-`hyperparams` pattern `weight_decay`/`trust_coeff`
+    already use. A mechanism's own characteristic lr scale is part of its
+    design, not something one experiment-wide lr can fairly capture across
+    structurally different optimizers (a sign-based direction and a
+    per-element-normalized adaptive scale do not want the same lr) --
+    `evolution/agents.py::DesignerAgent` is expected to propose this value
+    for every genome it designs, but any genome may carry one (random/known-
+    optimizer seeds never set this key today, so they fall back to the
+    caller's `lr` exactly as before this existed). `overrides` still take
+    precedence over `genome.hyperparams` for every OTHER key (e.g. `eps=`,
+    `beta1=` for a hyperparameter sweep). To compile at a SPECIFIC lr
+    regardless of what a genome's own hyperparams say, edit a `clone()` of
+    it first -- Python's calling convention doesn't allow a `**overrides`
+    entry to shadow this function's own `lr` parameter."""
     hyperparams = dict(genome.hyperparams)
     hyperparams.update(overrides)
-    return CompiledOptimizer(params, genome=genome, lr=lr, **hyperparams)
+    effective_lr = hyperparams.pop("lr", lr)
+    return CompiledOptimizer(params, genome=genome, lr=effective_lr, **hyperparams)

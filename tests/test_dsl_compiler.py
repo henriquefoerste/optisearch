@@ -81,6 +81,59 @@ def test_decoupled_weight_decay_shrinks_param_with_zero_direction():
     assert torch.allclose(p.detach(), torch.tensor([1.8]))
 
 
+def test_genome_own_lr_hyperparam_overrides_the_caller_lr():
+    # hyperparams["lr"] is read directly by compile() (same pattern as
+    # weight_decay/trust_coeff) as this genome's OWN base lr -- it should
+    # win over whatever lr the caller passes in.
+    genome = OptimizerGenome(
+        name="own-lr",
+        state_defs={},
+        direction_expr=Grad(),
+        scale_expr=Const("one"),
+        hyperparams={"one": 1.0, "lr": 0.5},
+    )
+    p_dsl = torch.nn.Parameter(torch.tensor([10.0]))
+    opt = compile(genome, [p_dsl], lr=0.001)  # caller passes a tiny lr...
+    p_dsl.grad = torch.tensor([2.0])
+    opt.step()
+
+    p_ref = torch.nn.Parameter(torch.tensor([10.0]))
+    ref = torch.optim.SGD([p_ref], lr=0.5)  # ...but the genome's own lr=0.5 should be what actually ran
+    p_ref.grad = torch.tensor([2.0])
+    ref.step()
+
+    assert torch.allclose(p_dsl.detach(), p_ref.detach())
+    assert not torch.allclose(p_dsl.detach(), torch.tensor([10.0 - 0.001 * 2.0]))
+
+
+def test_overrides_still_take_precedence_for_non_lr_keys_when_genome_has_its_own_lr():
+    genome = OptimizerGenome(
+        name="own-lr",
+        state_defs={},
+        direction_expr=Grad(),
+        scale_expr=Const("scale_key"),
+        hyperparams={"scale_key": 1.0, "lr": 0.5},
+    )
+    p = torch.nn.Parameter(torch.tensor([10.0]))
+    # genome's own lr=0.5 still wins for lr, but an explicit override for a
+    # DIFFERENT hyperparameter key is unaffected -- overrides["scale_key"]
+    # replaces the genome's own 1.0.
+    opt = compile(genome, [p], lr=0.001, scale_key=3.0)
+    p.grad = torch.tensor([2.0])
+    opt.step()
+    assert torch.allclose(p.detach(), torch.tensor([10.0 - 0.5 * (2.0 * 3.0)]))
+
+
+def test_genome_without_own_lr_falls_back_to_caller_lr_unchanged():
+    genome = _trivial_sgd_genome()
+    assert "lr" not in genome.hyperparams
+    p = torch.nn.Parameter(torch.tensor([10.0]))
+    opt = compile(genome, [p], lr=0.1)
+    p.grad = torch.tensor([2.0])
+    opt.step()
+    assert torch.allclose(p.detach(), torch.tensor([10.0 - 0.1 * 2.0]))
+
+
 def test_cautious_masks_updates_disagreeing_with_gradient_sign():
     genome = OptimizerGenome(
         name="cautious-const",

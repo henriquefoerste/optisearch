@@ -58,6 +58,22 @@ def test_fingerprint_ignores_inert_hyperparams_but_not_used_ones():
     assert retuned.structural_fingerprint() == genome.structural_fingerprint()
 
 
+def test_lr_hyperparam_is_used_not_inert_when_present():
+    genome = make_genome()
+    assert "lr" not in genome.hyperparams
+    assert "lr" not in genome.used_hyperparam_keys()
+
+    with_own_lr = genome.clone()
+    with_own_lr.hyperparams["lr"] = 0.01
+    assert "lr" in with_own_lr.used_hyperparam_keys()
+
+    retuned_lr = with_own_lr.clone()
+    retuned_lr.hyperparams["lr"] = 0.02
+    assert retuned_lr.fingerprint() != with_own_lr.fingerprint()
+    # same architecture either way -- only the lr tuning differs.
+    assert retuned_lr.structural_fingerprint() == with_own_lr.structural_fingerprint()
+
+
 def test_structural_fingerprint_differs_for_different_architectures():
     genome = make_genome()
     different_direction = genome.clone()

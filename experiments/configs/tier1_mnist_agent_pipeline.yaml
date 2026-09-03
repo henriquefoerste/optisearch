@@ -1,0 +1,53 @@
+# Tier-1 evolutionary search on MNIST, with the four-agent LLM pipeline
+# (Theorist -> Designer -> Engineer -> Reviewer, see optisearch/evolution/agents.py)
+# injecting screened immigrant genomes every generation, on top of ordinary
+# random mutation/crossover.
+#
+# Requires a local Ollama server (see envs_cluster/ollama_qwen/README.md) and
+# the OPTISEARCH_LLM_* / OPTISEARCH_AGENT_* env vars documented in
+# optisearch/evolution/agents.py's module docstring for anything beyond
+# defaults. This pipeline is much more expensive per immigrant slot than
+# plain LLM crossover/immigrants (each slot compiles AND really trains a
+# candidate on a smoke task, on top of several LLM calls) -- immigrant_count
+# is kept small (1) on purpose; raise it only after confirming the per-slot
+# wall time on your machine.
+#
+# Run with: python -m optisearch.cli --config experiments/configs/tier1_mnist_agent_pipeline.yaml
+
+task:
+  type: mnist_mlp
+  kwargs:
+    data_dir: ./data
+    subset_size: 6000
+    val_size: 1000
+    batch_size: 128
+    seed: 0
+
+evolution:
+  population_size: 12
+  generations: 5
+  lr: 0.001
+  seeds: [0, 1]
+  epochs: 3
+  max_wall_time_s: 60.0
+  device: cuda
+  tournament_k: 3
+  elite_count: 2
+  immigrant_count: 1
+  crossover_prob: 0.5
+  max_operator_attempts: 5
+  max_genome_depth: 4
+  task_tier: tier1_mnist_agent_pipeline
+  rng_seed: 0
+
+operators:
+  mutation: "optisearch.evolution.mutation:RandomMutation"
+  crossover: "optisearch.evolution.crossover:RandomCrossover"
+  immigrant: "optisearch.evolution.agents:MultiAgentImmigrantGenerator"
+
+fitness_weights:
+  performance: 1.0
+  diverged_penalty: 10.0
+
+telemetry:
+  path: experiments/runs/tier1_mnist_agent_pipeline.jsonl

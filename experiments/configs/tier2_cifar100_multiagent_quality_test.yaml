@@ -1,0 +1,68 @@
+# Real CIFAR-100/ResNet-20 test specifically to measure the QUALITY of the
+# new "repeat until accepted, else best-of-N" agentic operators
+# (optisearch/evolution/agents.py::MultiAgentImmigrantGenerator/
+# MultiAgentCrossoverOperator, both now defaulting to up to 10 attempts per
+# slot -- see that module's docstring) against the project's known-optimizer
+# seed library, on the real proxy task.
+#
+# population 20 = 4 elites (20%) + 8 immigrants (40%) + 8 crossover children
+# (40%, crossover_prob=1.0 so every one of those slots goes through the LLM
+# crossover path, not plain mutation) -- a deliberate 50/50 split of the
+# non-elite slots between the two agentic operators, for a comparable sample
+# size of each over the run (80 immigrant-slot attempts + 80 crossover-slot
+# attempts total across 10 generations, before early-accept exits cut that
+# down in practice).
+#
+# Cost grounding (measured on THIS machine): CIFAR-100 fitness eval median
+# ~68.5s/candidate (from a prior real run's telemetry); one immigrant slot
+# that exhausted all 10 attempts without an accept took ~265s real, one
+# crossover slot accepted on its FIRST attempt took ~17s real -- expect wide
+# per-slot variance depending on real Reviewer accept rates this run.
+# checkpoint_path below exists exactly so this run is safe to interrupt/resume.
+#
+# Requires a local Ollama server (already running) with OPTISEARCH_LLM_MODEL
+# set (defaults to qwen2.5-coder:7b).
+#
+# Run with: python -m optisearch.cli --config experiments/configs/tier2_cifar100_multiagent_quality_test.yaml
+
+task:
+  type: cifar100_resnet
+  kwargs:
+    data_dir: ./data
+    subset_size: 8000
+    val_size: 1000
+    batch_size: 128
+    resnet_n: 3 # depth = 6n+2 -> ResNet-20, see _CifarResNet
+    seed: 0
+
+evolution:
+  population_size: 20
+  generations: 10
+  lr: 0.001
+  seeds: [0]
+  epochs: 3
+  max_wall_time_s: 300.0
+  device: cuda
+  tournament_k: 3
+  elite_count: 4 # 20%
+  immigrant_count: 8 # 40%
+  crossover_prob: 1.0 # remaining 8 slots (40%) -- always crossover, see header
+  num_workers: 1 # sequential -- same GPU also serves Ollama between generations
+  max_operator_attempts: 5
+  max_genome_depth: 6
+  dry_run_steps: 100
+  task_tier: tier2_cifar100_multiagent_quality_test
+  rng_seed: 0
+  checkpoint_path: experiments/runs/tier2_cifar100_multiagent_quality_test.ckpt.json
+
+operators:
+  mutation: "optisearch.evolution.mutation:RandomMutation" # only a same-parent fallback under crossover_prob=1.0
+  crossover: "optisearch.evolution.agents:MultiAgentCrossoverOperator"
+  immigrant: "optisearch.evolution.agents:MultiAgentImmigrantGenerator"
+
+fitness_weights:
+  performance: 1.0
+  diverged_penalty: 10.0
+
+telemetry:
+  path: experiments/runs/tier2_cifar100_multiagent_quality_test.jsonl

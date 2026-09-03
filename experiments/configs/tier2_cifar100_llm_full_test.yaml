@@ -1,0 +1,69 @@
+# Real, full-scale end-to-end test of the fully LLM-driven search on
+# CIFAR-100/ResNet-20: population 16 = 4 elites + 8 immigrants (four-agent
+# Theorist/Designer/Engineer/Reviewer pipeline, optisearch/evolution/agents.py)
+# + 4 crossover children (LLMCrossoverOperator, crossover_prob=1.0), for 30
+# generations.
+#
+# Task/eval settings mirror the project's own tier2_cifar100_resnet_llm_search_v2.yaml
+# (subset_size=8000, epochs=3, device=cuda -- real per-candidate wall time on
+# this machine's GPU from that prior run: median ~68.5s, mean ~99s, capped at
+# max_wall_time_s=300s). At population 16 (vs that config's 60) and with
+# elites reusing the eval cache, expect roughly 364 fresh CIFAR evaluations
+# over the full 30 generations (16 for generation 0, ~12 new per later
+# generation) -- call it very roughly 7-10h of GPU fitness-eval time, PLUS
+# whatever the 8 immigrant-pipeline slots + 4 LLM-crossover slots cost per
+# generation transition (independent of the CIFAR task -- the agent
+# pipeline's own smoke task is always a small MNIST-MLP, see agents.py). A
+# single real MNIST-only run of this same population composition measured
+# ~13min for that production phase per generation transition; expect a
+# similar order of magnitude here, ADDED on top of the CIFAR eval time above
+# (not overlapping with it -- LLM/smoke-training happens between generations,
+# real CIFAR eval happens within one). Total: genuinely a many-hours run.
+# checkpoint_path below exists exactly for this -- safe to interrupt/resume.
+#
+# Requires a local Ollama server (already running) with OPTISEARCH_LLM_MODEL
+# set (defaults to qwen2.5-coder:7b).
+#
+# Run with: python -m optisearch.cli --config experiments/configs/tier2_cifar100_llm_full_test.yaml
+
+task:
+  type: cifar100_resnet
+  kwargs:
+    data_dir: ./data
+    subset_size: 8000
+    val_size: 1000
+    batch_size: 128
+    resnet_n: 3 # depth = 6n+2 -> ResNet-20, see _CifarResNet
+    seed: 0
+
+evolution:
+  population_size: 16
+  generations: 30
+  lr: 0.001
+  seeds: [0]
+  epochs: 3
+  max_wall_time_s: 300.0
+  device: cuda
+  tournament_k: 3
+  elite_count: 4
+  immigrant_count: 8
+  crossover_prob: 1.0 # remaining 4 slots -- always crossover, see header
+  num_workers: 1 # sequential -- same GPU also serves Ollama between generations
+  max_operator_attempts: 5
+  max_genome_depth: 6
+  dry_run_steps: 100
+  task_tier: tier2_cifar100_llm_full_test
+  rng_seed: 0
+  checkpoint_path: experiments/runs/tier2_cifar100_llm_full_test.ckpt.json
+
+operators:
+  mutation: "optisearch.evolution.mutation:RandomMutation" # only a same-parent fallback under crossover_prob=1.0
+  crossover: "optisearch.evolution.crossover:LLMCrossoverOperator"
+  immigrant: "optisearch.evolution.agents:MultiAgentImmigrantGenerator"
+
+fitness_weights:
+  performance: 1.0
+  diverged_penalty: 10.0
+
+telemetry:
+  path: experiments/runs/tier2_cifar100_llm_full_test.jsonl

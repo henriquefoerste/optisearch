@@ -160,6 +160,15 @@ _SCHEMA_AND_CONSTRAINTS = """\
 - state_defs: each entry evaluated fresh every step against the snapshot at t-1, then committed.
 - The compiled update is: param -= lr * direction_expr * scale_expr (+ weight decay per weight_decay_mode).
 - hyperparams MUST contain every key referenced by any "key"/"*_key" field anywhere in the trees.
+- hyperparams SHOULD contain an "lr" entry: this genome's OWN base learning rate, read directly by the compiler
+  and used INSTEAD OF whatever lr an external caller would otherwise apply -- the same
+  read-directly-off-hyperparams mechanism weight_decay/trust_coeff already use, not a tree node. Every optimizer
+  mechanism has a different characteristic lr scale (e.g. a Sign()-based direction moves exactly "lr" every
+  coordinate every step with no adaptive normalization, so it typically needs an order of magnitude smaller lr
+  than an Rsqrt-normalized adaptive scale, which keeps step sizes roughly self-normalized already) -- choose a
+  specific, deliberately reasoned value, not a copy of some generic default like 0.001. Do NOT also reference "lr"
+  via a Const("lr") node inside a tree -- if a formula genuinely needs the running lr value INSIDE a nonlinear
+  expression, that is exactly what the dedicated LR() node above is for.
 
 A Node in JSON is: {{"type": "<ClassName>", "<field>": <value or nested Node>, ...}}
 
@@ -275,6 +284,367 @@ def build_immigrant_prompt(max_depth: int, focus_index: int = 0, known_names: tu
             _PRIMITIVE_DOCS,
             _SCHEMA_AND_CONSTRAINTS.format(max_depth=max_depth),
             _IMMIGRANT_TASK.format(focus_hint=focus_hint, known_names=names),
+        ]
+    )
+
+
+_THEORIST_PREAMBLE = """\
+You are the Theorist in a four-agent research pipeline (Theorist -> Designer -> Engineer -> Reviewer) that discovers
+  new neural-network gradient-based optimizers (in the tradition of Adam, Lion, AdaBelief, RAdam) by evolutionary
+  search over a small typed DSL of expression trees. Your ONLY job is to propose ONE hypothesis for a new optimizer
+  mechanism, in plain language grounded in real optimization theory. You do NOT write code, JSON, or DSL syntax --
+  that is the Designer's job, downstream of you. A Designer agent will read your hypothesis and try to build it
+  faithfully; write it precisely enough that a careful engineer could implement it without guessing your intent."""
+
+_THEORIST_VOCABULARY = """\
+## What this DSL CAN express (so your hypothesis is buildable)
+An optimizer here is: zero or more STATE buffers (each an expression re-computed fresh every step from the previous
+  step's state plus the gradient -- the natural home for momentum/EMA/running-max accumulators), a DIRECTION
+  expression (which way to move), and a SCALE expression (how far to move that way); the compiled update is
+  `param -= lr * direction * scale`, optionally masked/adjusted by a few whole-optimizer FLAGS. Concretely, you can
+  combine:
+- State/momentum mechanisms: an exponential moving average (EMA) of the gradient or its square (Adam/AdaBelief-style),
+  a running MAX of an accumulated quantity instead of an EMA (AdaMax-style -- never decays, only grows), or any
+  elementwise arithmetic combination of a state buffer with the current gradient.
+- Scale/normalization mechanisms: divide by (a smoothed estimate of) the gradient's magnitude (Adam/RMSProp-style
+  adaptive scaling), clamp a per-tensor quantity's L2 norm, use a WHOLE-TENSOR norm (not per-element) as a scale
+  factor (LARS/NovoGrad-style magnitude awareness), raise something to a fixed power, or clamp a value between two
+  (possibly step-dependent) bounds (AdaBound-style schedules).
+- Direction mechanisms: the raw (possibly momentum-smoothed) gradient, or its SIGN only (Lion/SignSGD-style --
+  discards magnitude entirely, keeps only which way each coordinate should move).
+- Bias correction: Adam-style debiasing of an EMA that started at zero, or RAdam's variance-rectification term (a
+  pure function of step count, not a general "adaptive scaling" knob).
+- Whole-optimizer flags (apply once, not per-element trees): "cautious" masking (zero out any coordinate where the
+  final update disagrees in sign with the raw gradient), "orthogonalize_grad" (project the gradient orthogonal to the
+  current parameter vector before anything else runs), "lars_trust_ratio" (rescale the gradient by a
+  ||param||/||gradient||-based trust ratio before it enters any momentum buffer), and weight decay as either coupled
+  (added into the gradient, classic L2) or decoupled (applied straight to the parameter, AdamW-style).
+
+## What this DSL CANNOT express -- do not hypothesize these
+- Anything needing a SECOND backward pass or curvature/Hessian information (Sophia, AdaHessian-style methods).
+- Matrix (not elementwise) preconditioning -- Shampoo, SOAP, Muon-style methods need a fundamentally different
+  per-parameter-MATRIX representation this tree-based, per-element DSL does not have.
+- Reductions across DIFFERENT parameters/tensors (a global gradient norm over the whole model, cross-layer statistics).
+- Per-step PHASE-SWITCHING logic shared across the whole optimizer, or state that alternates behavior by step parity.
+- Loss-value or closure dependence (the update may only depend on gradients/state/the parameter itself, not the loss)."""
+
+_THEORIST_FOCUS_HINTS = (
+    "Focus on VARIANCE REDUCTION or robustness to noisy/heavy-tailed gradients -- what would make an update less "
+    "sensitive to a single outlier minibatch than Adam's plain EMA-of-squares is?",
+    "Focus on an alternative to the EMA-of-squared-gradient second-moment estimate entirely -- something that adapts "
+    "faster after a regime change (e.g. a loss landscape shift) than a slow-decaying EMA can.",
+    "Focus on combining a SIGN-based direction (Lion-style) with a scale mechanism that Lion itself does NOT use -- "
+    "Lion's own scale is just a fixed lr, so any real per-element or per-tensor scale added on top is new territory.",
+    "Focus on a magnitude-aware (whole-tensor Norm-based) mechanism operating somewhere OTHER than LARS's usual "
+    "grad-preprocessing role -- e.g. as part of a state accumulator or a bound in a Clamp-based schedule.",
+    "Focus on how a genome-level flag (cautious / orthogonalize_grad / decoupled weight decay) could be combined "
+    "with an UNUSUAL state or scale mechanism that doesn't normally appear alongside it in the known-optimizer "
+    "literature.",
+    "Focus on a step-dependent SCHEDULE (built from StepValue or a beta**step-shaped bias-correction term) "
+    "controlling something other than a bias-correction denominator -- e.g. a bound, a blend weight, or a clip "
+    "threshold that tightens or loosens over training.",
+    "Focus on asymmetric treatment of the gradient's sign or magnitude -- e.g. a mechanism that treats large and "
+    "small gradient coordinates, or positive and negative ones, according to genuinely different rules.",
+)
+
+_THEORIST_TASK = """\
+## Your task
+Propose exactly ONE hypothesis for a new optimizer mechanism. {focus_hint}
+
+Do not simply redescribe one of these already-known optimizers in this project's library under a new name (a
+  hypothesis that IS one of these, even with a cosmetic twist, will be rejected downstream): {known_names}.
+{avoid_clause}
+Respond in EXACTLY this labeled format (plain text, no JSON, no markdown code fences):
+
+NAME: <a short, specific name for this mechanism, 2-5 words>
+CORE IDEA: <one or two sentences, the essential trick>
+STATE/MOMENTUM MECHANISM: <what state buffer(s) this needs and how each updates every step, or "none -- stateless">
+SCALE MECHANISM: <how accumulated state becomes a per-element or per-tensor step-size multiplier, or "none -- fixed lr">
+DIRECTION MECHANISM: <which way each coordinate moves -- raw gradient, sign-only, momentum-smoothed, etc.>
+FLAGS: <any of cautious / orthogonalize_grad / lars_trust_ratio / weight_decay_mode(coupled|decoupled), or "none">
+CHARACTERISTIC LEARNING RATE: <a specific numeric order of magnitude this mechanism should use as its OWN base lr
+  (e.g. "~1e-2", "~3e-4") -- NOT a single shared lr copied from some other optimizer -- and one sentence why,
+  grounded in how the mechanism scales its update (e.g. a sign-based direction moves exactly "lr" every
+  coordinate every step with no adaptive normalization, so it typically needs an order of magnitude smaller lr
+  than a per-element-normalized adaptive scale, which keeps step sizes roughly self-normalized already).>
+THEORETICAL RATIONALE: <2-4 sentences: WHY this should help, grounded in a real optimization-theory concept
+  (variance, curvature, robustness, convergence rate, implicit regularization, ...) -- not just "it might work".>
+EXPECTED BEHAVIOR / RISKS: <1-2 sentences: what training regime should benefit most, and one concrete failure mode
+  to watch for (e.g. instability at high lr, doesn't help on well-conditioned problems, adds noise early in training).>
+
+Be concrete and specific everywhere above -- vague statements like "adapts better" or "more robust" without saying
+  HOW are not useful to the Designer who has to turn this into an exact formula next."""
+
+
+def build_theorist_prompt(
+    focus_index: int = 0, known_names: tuple[str, ...] = (), avoid_titles: tuple[str, ...] = ()
+) -> str:
+    """Prompt for `agents.py::TheoristAgent`: no DSL, no JSON -- a single natural-language optimizer hypothesis in a
+    fixed labeled format the Designer prompt below can embed directly. `focus_index` rotates through
+    `_THEORIST_FOCUS_HINTS` the same way `build_immigrant_prompt`'s `focus_index` does, for the same reason (repeated
+    calls at nonzero temperature still cluster around whatever mechanism the model reaches for first unless nudged
+    toward a specific angle each time). `avoid_titles` lists this run's own previously proposed hypothesis names, so
+    back-to-back Theorist calls within one search don't keep re-proposing the same idea."""
+    focus_hint = _THEORIST_FOCUS_HINTS[focus_index % len(_THEORIST_FOCUS_HINTS)]
+    names = ", ".join(known_names) if known_names else "(none listed)"
+    avoid_clause = (
+        f"Also avoid repeating any of these hypotheses already proposed earlier this run: {', '.join(avoid_titles)}.\n"
+        if avoid_titles
+        else ""
+    )
+    return "\n\n".join(
+        [
+            _THEORIST_PREAMBLE,
+            _THEORIST_VOCABULARY,
+            _THEORIST_TASK.format(focus_hint=focus_hint, known_names=names, avoid_clause=avoid_clause),
+        ]
+    )
+
+
+_DESIGNER_PREAMBLE = """\
+You are the Designer in a four-agent research pipeline (Theorist -> Designer -> Engineer -> Reviewer) that discovers
+  new neural-network gradient-based optimizers. The Theorist below has proposed ONE hypothesis in plain language.
+  Your ONLY job is to instantiate that hypothesis FAITHFULLY as a single OptimizerGenome in this project's DSL -- you
+  are a translator, not a co-author: do not substitute a different mechanism you find more familiar, do not drop a
+  piece of the hypothesis because it's inconvenient, and do not add mechanisms the hypothesis never asked for. If
+  some part of the hypothesis genuinely cannot be expressed exactly in this DSL, implement the closest faithful
+  approximation and say so explicitly in your rationale -- do not silently substitute something else and describe it
+  as if it were the same thing."""
+
+_DESIGNER_TASK = """\
+## The hypothesis to implement
+{hypothesis}
+
+## Your task
+Translate the hypothesis above into ONE OptimizerGenome. Every field of the hypothesis (STATE/MOMENTUM, SCALE,
+  DIRECTION, FLAGS) should be traceable to a specific node or flag in your output -- if the hypothesis said "none"
+  for a field, your genome doesn't need a node for it, but every field that DID specify a mechanism must show up
+  somewhere in state_defs/direction_expr/scale_expr/flags.
+
+You MUST also set hyperparams["lr"] to this genome's OWN base learning rate (see the schema notes above for why --
+  this is NOT the same thing as some experiment-wide default). Start from the hypothesis's CHARACTERISTIC LEARNING
+  RATE field, then refine it if your concrete formula's actual numerical scale calls for something different (e.g.
+  a state buffer that accumulates without ever being renormalized will produce a LARGER raw update over time than
+  one that is Rsqrt-normalized every step, so it wants a correspondingly smaller lr to compensate). Do not copy a
+  generic default like 0.001 without reasoning about THIS genome's own update magnitude.
+
+Respond in exactly this format:
+1. One short paragraph (3-5 sentences) mapping each hypothesis field to the specific DSL node(s)/flag(s) you used
+  for it, explicitly noting any place you had to approximate rather than implement it exactly, AND stating the lr
+  value you chose and why.
+2. Then a single fenced ```json code block containing ONLY the genome JSON, satisfying the schema and constraints
+  above exactly."""
+
+
+def build_designer_prompt(hypothesis: str, max_depth: int) -> str:
+    """Prompt for `agents.py::DesignerAgent`: same DSL vocabulary/schema/constraints text as
+    `build_immigrant_prompt`/`build_crossover_prompt` (kept identical on purpose -- the Designer must respect the
+    exact same hard constraints every other genome-producing prompt does), but grounded in a specific Theorist
+    hypothesis instead of a generic focus hint or a pair of parent genomes."""
+    return "\n\n".join(
+        [
+            _DESIGNER_PREAMBLE,
+            _PRIMITIVE_DOCS,
+            _SCHEMA_AND_CONSTRAINTS.format(max_depth=max_depth),
+            _DESIGNER_TASK.format(hypothesis=hypothesis.strip()),
+        ]
+    )
+
+
+_ENGINEER_PREAMBLE = """\
+You are the Engineer in a four-agent research pipeline (Theorist -> Designer -> Engineer -> Reviewer) that discovers
+  new neural-network gradient-based optimizers. A candidate genome designed from the hypothesis below has just been
+  compiled into a real PyTorch optimizer and trained for real on a small, fast smoke-test task. Your ONLY job is to
+  write a short, STRICTLY FACTUAL technical report of what was observed, for a Reviewer who will decide whether this
+  candidate is worth a full, much more expensive fitness evaluation. You do not decide accept/reject -- only report
+  facts and flag anomalies.
+
+CRITICAL: every number you state must come EXACTLY from the "Observed metrics" section below. Do not invent,
+  estimate, or meaningfully round any number that isn't given to you verbatim. If something isn't in the data, say
+  it isn't known rather than guessing."""
+
+_ENGINEER_TASK = """\
+## Hypothesis this candidate implements
+{hypothesis}
+
+## Genome
+name: {genome_name}
+complexity: {node_count} nodes, tree depth {tree_depth}
+flags: cautious={cautious}, orthogonalize_grad={orthogonalize_grad}, lars_trust_ratio={lars_trust_ratio}, \
+weight_decay_mode={weight_decay_mode}
+
+## Observed metrics (smoke test: {task_name}, {epochs} epoch(s), lr={lr})
+diverged: {diverged}
+timed_out: {timed_out}
+total_steps_completed: {total_steps}
+wall_time_s: {wall_time_s:.2f}
+val_loss: {val_loss}
+val_acc: {val_acc}
+random-guess baseline accuracy for this task: {baseline_acc}
+grad_norm_mean: {grad_norm_mean}
+grad_norm_final: {grad_norm_final}
+update_norm_mean: {update_norm_mean}
+update_norm_final: {update_norm_final}
+
+## Your task
+Write a short technical report (4-8 sentences, plain prose, no JSON/markdown) covering, in order:
+1. Whether training was numerically stable (diverged / timed_out status, and whether a timeout still completed any
+  steps at all).
+2. Whether it learned anything beyond the random-guess baseline given above (compare val_acc/val_loss to it
+  directly).
+3. Any notable pattern in the gradient/update norms (e.g. update_norm growing much faster than grad_norm suggests an
+  aggressive effective step size; near-zero final norms alongside no learning suggests a stalled/dead update).
+4. One closing sentence stating whether this smoke test alone looks superficially promising, concerning, or
+  inconclusive -- "inconclusive" is a legitimate and often correct answer for a single short run on a tiny task, say
+  so plainly rather than forcing a stronger claim than the data supports."""
+
+
+def build_engineer_report_prompt(
+    hypothesis: str,
+    genome_name: str,
+    node_count: int,
+    tree_depth: int,
+    cautious: bool,
+    orthogonalize_grad: bool,
+    lars_trust_ratio: bool,
+    weight_decay_mode: str,
+    task_name: str,
+    epochs: int,
+    lr: float,
+    metrics: dict,
+    baseline_acc: float,
+) -> str:
+    """Prompt for `agents.py::EngineerAgent`'s post-training report. `metrics` is a `SeedMetrics.to_dict()` (or
+    equivalent) -- every value referenced by `_ENGINEER_TASK`'s template must be present in it. Kept strictly
+    read-only/summarizing by instruction (see `_ENGINEER_PREAMBLE`'s "CRITICAL" paragraph) since, unlike the
+    JSON-producing prompts above, nothing downstream re-derives or validates prose -- the Reviewer prompt also gets
+    the raw `metrics` directly and is told to trust those over this report if they ever disagree."""
+    return "\n\n".join(
+        [
+            _ENGINEER_PREAMBLE,
+            _ENGINEER_TASK.format(
+                hypothesis=hypothesis.strip(),
+                genome_name=genome_name,
+                node_count=node_count,
+                tree_depth=tree_depth,
+                cautious=cautious,
+                orthogonalize_grad=orthogonalize_grad,
+                lars_trust_ratio=lars_trust_ratio,
+                weight_decay_mode=weight_decay_mode,
+                task_name=task_name,
+                epochs=epochs,
+                lr=lr,
+                baseline_acc=baseline_acc,
+                **metrics,
+            ),
+        ]
+    )
+
+
+_REVIEWER_PREAMBLE = """\
+You are the Reviewer, the final gate in a four-agent research pipeline (Theorist -> Designer -> Engineer -> Reviewer)
+  that discovers new neural-network gradient-based optimizers. Your job is a SCREENING decision: should this
+  candidate be admitted into the evolutionary population for a full, much more expensive fitness evaluation (real
+  training on the actual search task, potentially minutes of compute), or discarded now? This is not a final
+  judgment of quality -- an admitted candidate still has to survive tournament selection and be out-competed by
+  everything else in the population. Default to REJECT when the evidence is weak, contradictory, or merely "not
+  obviously broken" -- ACCEPT is reserved for candidates with a real, specific, positive signal, not merely the
+  absence of failure.
+
+If the Engineer's report and the raw "Observed metrics" below ever disagree, trust the raw metrics -- the report is
+  a summary, the metrics are ground truth."""
+
+_REVIEWER_CRITERIA = """\
+## Screening criteria
+REJECT immediately if ANY of these hold:
+- diverged is true, or timed_out is true with total_steps_completed at or near 0.
+- val_loss is not a finite number.
+- val_acc is at or below the random-guess baseline given below after training completed.
+- The genome is trivially equivalent to (or a cosmetic rename of) one of the already-known optimizers listed below,
+  with no real distinguishing mechanism.
+- node_count/tree_depth is excessive for what the genome actually computes (needless complexity with no matching
+  behavioral justification in the hypothesis).
+- The Designer's own rationale admits it could not faithfully implement the hypothesis's core mechanism.
+
+ACCEPT only if ALL of these hold:
+- Training was numerically stable (not diverged, not timed_out before completing meaningful progress).
+- There is genuine learning signal on this smoke test: val_acc meaningfully above the random-guess baseline, or
+  val_loss meaningfully below what an untrained/random model would produce.
+- The genome is a coherent, mechanism-faithful instantiation of a hypothesis that is genuinely distinct from the
+  already-known optimizers listed below -- not just a hyperparameter retuning of one of them.
+
+Anything genuinely marginal (stable, some weak learning signal, nothing clearly wrong) should lean REJECT -- state
+  in your reasoning that it's a marginal call. The one exception: if the underlying MECHANISM is unusually novel or
+  theoretically interesting even though this one short smoke test is inconclusive, you may ACCEPT anyway, but you
+  must say explicitly why the novelty justifies the extra fitness-evaluation cost despite inconclusive evidence --
+  do not use novelty as a rubber stamp for a candidate that otherwise looks weak."""
+
+_REVIEWER_TASK = """\
+## Hypothesis
+{hypothesis}
+
+## Genome
+```json
+{genome_json}
+```
+complexity: {node_count} nodes, tree depth {tree_depth}
+
+## Already-known optimizers in this project's library (for the "trivially equivalent" check above)
+{known_names}
+
+## Engineer's report
+{engineer_report}
+
+## Observed metrics (smoke test: {task_name}, {epochs} epoch(s), lr={lr})
+diverged: {diverged}
+timed_out: {timed_out}
+total_steps_completed: {total_steps}
+val_loss: {val_loss}
+val_acc: {val_acc}
+random-guess baseline accuracy for this task: {baseline_acc}
+
+## Your task
+Apply the screening criteria above. Respond in exactly this format:
+1. One short paragraph (2-4 sentences) reasoning through the criteria, citing the SPECIFIC numbers that drove your
+  decision.
+2. Then a single fenced ```json code block containing ONLY: {{"verdict": "accept"}} or {{"verdict": "reject"}}"""
+
+
+def build_reviewer_prompt(
+    hypothesis: str,
+    genome_json: str,
+    node_count: int,
+    tree_depth: int,
+    known_names: tuple[str, ...],
+    engineer_report: str,
+    task_name: str,
+    epochs: int,
+    lr: float,
+    metrics: dict,
+    baseline_acc: float,
+) -> str:
+    """Prompt for `agents.py::ReviewerAgent`. Gets BOTH the Engineer's prose report and the raw `metrics` dict
+    (`SeedMetrics.to_dict()`-shaped) directly, told explicitly to trust the latter over the former if they conflict
+    -- the same "don't just trust the LLM's own summary" caution `llm_prompt.py`'s module docstring documents for
+    every other stage of this pipeline applies here too, one more link down the chain."""
+    names = ", ".join(known_names) if known_names else "(none listed)"
+    return "\n\n".join(
+        [
+            _REVIEWER_PREAMBLE,
+            _REVIEWER_CRITERIA,
+            _REVIEWER_TASK.format(
+                hypothesis=hypothesis.strip(),
+                genome_json=genome_json,
+                node_count=node_count,
+                tree_depth=tree_depth,
+                known_names=names,
+                engineer_report=engineer_report.strip(),
+                task_name=task_name,
+                epochs=epochs,
+                lr=lr,
+                baseline_acc=baseline_acc,
+                **metrics,
+            ),
         ]
     )
 

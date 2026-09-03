@@ -136,6 +136,78 @@ same way `envs_cluster/optisearch_cluster.tar.gz` packages the Python
 environment -- see that directory's `README.md` for the transfer/extract/
 serve steps.
 
+### Four-agent design pipeline
+
+`evolution/agents.py` adds a fourth kind of LLM operator, one level more
+thorough (and more expensive) than `LLMImmigrantGenerator`/
+`LLMCrossoverOperator`: instead of one LLM call producing a genome directly,
+it runs specialized LLM calls (all against the same local Ollama backend) in
+sequence, each with its own carefully scoped prompt, and actually TRAINS
+every candidate for real before deciding whether it earns a spot in the
+population:
+
+1. **Theorist** (immigrants only) proposes ONE natural-language hypothesis
+   for a new optimizer mechanism -- no DSL, no JSON -- grounded in what this
+   project's DSL can and cannot express (see `build_theorist_prompt`),
+   rotating through a set of focus hints (variance reduction, sign-based
+   directions, magnitude-aware scaling, ...) the same way
+   `LLMImmigrantGenerator`'s focus hints do. Crossover has no Theorist step --
+   the crossover prompt/rationale (recombining two specific parents) already
+   *is* the design brief.
+2. **Designer** (immigrants) / the crossover LLM call itself (crossover)
+   turns that brief into a genome using the same DSL vocabulary/schema every
+   other genome-producing prompt uses (`build_designer_prompt`/
+   `build_crossover_prompt`) -- told explicitly to flag any place it had to
+   approximate rather than invent a substitute mechanism, and (per the
+   shared schema notes) to propose `hyperparams["lr"]` as this genome's OWN
+   characteristic base learning rate rather than assume some shared default.
+3. **Engineer** compiles the genome and REALLY trains it (deterministically,
+   no LLM involved) on a small, fast smoke task (a tiny CIFAR-10 CNN slice
+   by default -- deliberately conv/BatchNorm-based, not a plain MLP, to
+   predict well for this project's own image-classification search configs
+   like `tier2_cifar100_*.yaml` -- at the genome's own proposed lr when it
+   has one), then writes a
+   strictly-grounded prose report of the observed metrics for the Reviewer
+   (`build_engineer_report_prompt`, explicitly forbidden from inventing
+   numbers not in the data).
+4. **Reviewer** applies an explicit accept/reject checklist (numerical
+   stability, genuine learning signal above a random-guess baseline, genuine
+   novelty versus the known-optimizer library) and decides whether the
+   candidate is worth the real fitness evaluator's cost or should be
+   discarded (`build_reviewer_prompt`) -- defaults to reject whenever parsing
+   its own verdict fails, never accept.
+
+**Repeat until accepted, else best-of-N.** Steps 1-4 (immigrants) or 2-4
+(crossover) repeat up to 10 times by default (`pipeline_attempts`/
+`crossover_attempts`). The FIRST attempt the Reviewer accepts is returned
+immediately. If NONE of the 10 are accepted, the attempt that trained BEST
+on the smoke task (ranked: not diverged, then not timed out, then highest
+val_acc) is used instead -- not a random substitute, since every attempt
+already passed `validate_genome` and was really trained; a random genome
+(`RandomImmigrantGenerator`/`RandomCrossover`) is the last resort, reserved
+for the case where NOT EVEN ONE attempt produced a valid genome at all (e.g.
+the LLM never once returns parseable JSON). `genome.metadata["agent_pipeline"]`/
+`["agent_crossover"]` records the full reasoning chain (hypothesis/crossover
+rationale, engineer report + raw smoke metrics, reviewer reasoning) plus an
+`"admitted_via"` field (`"reviewer_accept"` or `"best_of_n_smoke_test"`) so
+telemetry always shows which path admitted the genome.
+
+Like every other LLM operator here, a genome that reaches the loop still has
+to pass the same `validate_genome` gate, and neither operator ever raises or
+returns an invalid genome. This is substantially costlier per slot than
+`LLMImmigrantGenerator`/`LLMCrossoverOperator` (up to 10 real training runs
+plus several LLM calls each), so `immigrant_count`/the crossover slot count
+should stay small; see the module's own docstring for the full
+`OPTISEARCH_AGENT_*` env var list and
+`experiments/configs/tier1_mnist_agent_pipeline.yaml` for a ready-to-run
+example:
+
+```yaml
+operators:
+  crossover: "optisearch.evolution.agents:MultiAgentCrossoverOperator"
+  immigrant: "optisearch.evolution.agents:MultiAgentImmigrantGenerator"
+```
+
 ### Tier-2 task: real Llama pretraining
 
 `fitness/tasks.py::llama_pretrain_task` trains a small Llama-style model

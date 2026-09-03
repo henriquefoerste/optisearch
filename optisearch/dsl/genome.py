@@ -129,7 +129,10 @@ class OptimizerGenome:
         (applied directly by `dsl/compiler.py` based on
         `weight_decay_mode`, never via a tree node) when weight decay is
         enabled, plus `trust_coeff` (same story, gated on
-        `lars_trust_ratio`). Every other key present in `hyperparams` is
+        `lars_trust_ratio`), plus `lr` (same story again, but gated simply
+        on being PRESENT -- see `dsl/compiler.py::compile()`'s docstring:
+        an optional per-genome override of the caller's base learning
+        rate). Every other key present in `hyperparams` is
         inert -- e.g. a freshly sampled genome carries all of
         `population.py::STANDARD_HYPERPARAMS` regardless of which ones its
         particular tree actually reaches, so `threshold` sitting unused in
@@ -144,4 +147,11 @@ class OptimizerGenome:
             keys.add("weight_decay")
         if self.lars_trust_ratio:
             keys.add("trust_coeff")
+        # "lr", when present, is read directly off hyperparams by
+        # `dsl/compiler.py::compile()` (same pattern as weight_decay/
+        # trust_coeff above) as this genome's OWN base learning rate,
+        # overriding whatever lr the caller would otherwise use -- so it is
+        # never inert when present, unlike an ordinary unreferenced key.
+        if "lr" in self.hyperparams:
+            keys.add("lr")
         return keys & set(self.hyperparams)

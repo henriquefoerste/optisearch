@@ -1,0 +1,50 @@
+# Real end-to-end test of the fully LLM-driven search: population 16 =
+# 4 elites + 8 immigrants (four-agent Theorist/Designer/Engineer/Reviewer
+# pipeline, optisearch/evolution/agents.py) + 4 crossover children
+# (LLMCrossoverOperator, crossover_prob=1.0 so every remaining slot goes
+# through the LLM crossover path, not RandomCrossover), for 2 generations.
+#
+# Requires a local Ollama server (already running) with OPTISEARCH_LLM_MODEL
+# set (defaults to qwen2.5-coder:7b) -- see optisearch/evolution/agents.py's
+# and llm_backend.py's module docstrings for the full OPTISEARCH_LLM_*/
+# OPTISEARCH_AGENT_* env var list.
+#
+# Run with: python -m optisearch.cli --config experiments/configs/tier1_mnist_llm_full_test.yaml
+
+task:
+  type: mnist_mlp
+  kwargs:
+    data_dir: ./data
+    subset_size: 2000
+    val_size: 500
+    batch_size: 128
+    seed: 0
+
+evolution:
+  population_size: 16
+  generations: 2
+  lr: 0.001
+  seeds: [0]
+  epochs: 2
+  max_wall_time_s: 30.0
+  device: cpu
+  tournament_k: 3
+  elite_count: 4
+  immigrant_count: 8
+  crossover_prob: 1.0
+  max_operator_attempts: 5
+  max_genome_depth: 4
+  task_tier: tier1_mnist_llm_full_test
+  rng_seed: 0
+
+operators:
+  mutation: "optisearch.evolution.mutation:RandomMutation"
+  crossover: "optisearch.evolution.crossover:LLMCrossoverOperator"
+  immigrant: "optisearch.evolution.agents:MultiAgentImmigrantGenerator"
+
+fitness_weights:
+  performance: 1.0
+  diverged_penalty: 10.0
+
+telemetry:
+  path: experiments/runs/tier1_mnist_llm_full_test.jsonl
