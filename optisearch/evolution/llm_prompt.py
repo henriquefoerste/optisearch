@@ -172,16 +172,49 @@ _SCHEMA_AND_CONSTRAINTS = """\
 
 A Node in JSON is: {{"type": "<ClassName>", "<field>": <value or nested Node>, ...}}
 
+## Worked example (a complete, valid genome — study the EXACT nesting and field names)
+This mini-AdamW-like genome shows every JSON mechanic you need: a "key"/"*_key" field is always a STRING that
+  names an entry in "hyperparams" (never the number itself), every field a node's constructor lists below is
+  present (none omitted), and StateRef names match state_defs keys exactly.
+```json
+{{
+  "name": "worked-example",
+  "state_defs": {{
+    "m": {{"type": "Lerp", "beta_key": "beta1", "a": {{"type": "StateRef", "name": "m"}}, "b": {{"type": "Grad"}}}},
+    "v": {{"type": "Lerp", "beta_key": "beta2", "a": {{"type": "StateRef", "name": "v"}}, "b": {{"type": "Square", "x": {{"type": "Grad"}}}}}}
+  }},
+  "direction_expr": {{"type": "BiasCorrect", "beta_key": "beta1", "inner": {{"type": "StateRef", "name": "m"}}}},
+  "scale_expr": {{"type": "Rsqrt", "eps_key": "eps", "x": {{"type": "BiasCorrect", "beta_key": "beta2", "inner": {{"type": "StateRef", "name": "v"}}}}}},
+  "hyperparams": {{"lr": 0.001, "beta1": 0.9, "beta2": 0.999, "eps": 1e-08}},
+  "weight_decay_mode": "decoupled",
+  "cautious": false,
+  "orthogonalize_grad": false,
+  "lars_trust_ratio": false,
+  "metadata": {{}}
+}}
+```
+Note `"eps_key": "eps"` above (a KEY NAME) paired with `"eps": 1e-08` inside "hyperparams" (the actual VALUE) --
+  a real, observed failure mode is writing `"eps_key": "1e-08"` directly (the number itself, or its string form,
+  in the key-name slot) instead of naming a hyperparams entry. Every `*_key`/`key` field is ALWAYS one of the
+  string names already declared in "hyperparams", never a literal number.
+
 ## Hard constraints (violating ANY of these makes the genome invalid/unusable)
-1. Every "key"/"*_key" field value must exist in "hyperparams".
+1. Every "key"/"*_key" field value must be a STRING that exists in "hyperparams" -- never a literal number
+   (see the worked example's warning above).
 2. Every StateRef(name) must have a matching entry in "state_defs".
 3. "direction_expr" or "scale_expr" must reach a Grad() node — directly, or by following a StateRef into its
    state_defs entry, transitively. A genome whose output never depends on the gradient at all is invalid.
 4. Keep every tree (each state_defs entry, direction_expr, scale_expr) shallow — depth <= {max_depth} is safe.
 5. Every node must be used for what it actually computes (see descriptions above) — a hyperparameter that merely
    fits a field's type is not sufficient justification for using that node there.
-6. Output must be strictly valid JSON: no comments, no trailing commas, lowercase true/false, plain numbers
-   (e.g. 1e-8, not 1e-8f), and no field name repeated twice in the same object."""
+6. Every field listed in a node's description above is REQUIRED -- e.g. Sign/Sqrt/Square/Neg/Rsqrt/Norm/Pow all
+   need their "x" field present, Const always needs "key" present. Do not omit a field because its value seems
+   implied; a missing required field makes the whole response unparseable, not just that one node.
+7. Output must be strictly valid JSON: no comments, no trailing commas, lowercase true/false, plain numbers
+   (e.g. 1e-8, not 1e-8f), and no field name repeated twice in the same object.
+8. Respond with EXACTLY ONE fenced ```json code block containing ONLY the genome object above -- nothing else
+   inside the fence, and no second JSON-like block anywhere else in your response (prose belongs before the
+   fence, never after it, and never as another {{...}} elsewhere)."""
 
 _TASK = """\
 ## Your task
