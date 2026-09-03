@@ -3,11 +3,18 @@ records for a tuning agent's own critical analysis. Not part of the
 production package -- a throwaway driver script kept for reproducibility;
 run from the repo root (`python experiments/run_tuning_cycle.py`)."""
 import json
+import os
 import sys
 import time
 
-from optisearch.dsl.validate import validate_genome
-from optisearch.evolution.agents import (
+# `python path/to/script.py` sets sys.path[0] to the script's OWN directory,
+# not the CWD -- insert the repo root so `optisearch` resolves to THIS
+# checkout regardless of which worktree it's run from, instead of falling
+# through to whatever the editable install happens to point at.
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from optisearch.dsl.validate import validate_genome  # noqa: E402
+from optisearch.evolution.agents import (  # noqa: E402
     _KNOWN_OPTIMIZER_NAMES,
     DesignerAgent,
     EngineerAgent,
@@ -15,8 +22,8 @@ from optisearch.evolution.agents import (
     TheoristAgent,
     _complexity,
 )
-from optisearch.evolution.llm_backend import backend_from_env
-from optisearch.fitness.tasks import cifar_cnn_task
+from optisearch.evolution.llm_backend import backend_from_env  # noqa: E402
+from optisearch.fitness.tasks import cifar_cnn_task  # noqa: E402
 
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 5
 START_INDEX = int(sys.argv[2]) if len(sys.argv) > 2 else 0

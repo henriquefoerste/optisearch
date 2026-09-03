@@ -86,7 +86,7 @@ import os
 import random
 
 from optisearch.dsl.genome import OptimizerGenome
-from optisearch.dsl.nodes import count_nodes, tree_depth
+from optisearch.dsl.nodes import count_nodes, iter_nodes, tree_depth
 from optisearch.dsl.validate import DEFAULT_DRY_RUN_LR, DEFAULT_DRY_RUN_STEPS, DEFAULT_MAX_DEPTH, validate_genome
 from optisearch.evolution.crossover import CrossoverOperator, RandomCrossover, _short
 from optisearch.evolution.immigrant import ImmigrantGenerator, RandomImmigrantGenerator
@@ -111,6 +111,37 @@ _KNOWN_OPTIMIZER_NAMES = tuple(lib.ALL_FACTORIES.keys())
 def _complexity(genome: OptimizerGenome) -> tuple[int, int]:
     trees = [genome.direction_expr, genome.scale_expr, *genome.state_defs.values()]
     return sum(count_nodes(t) for t in trees), max(tree_depth(t) for t in trees)
+
+
+def _repair_numeric_literal_keys(genome: OptimizerGenome) -> OptimizerGenome:
+    """Round 2 tuning finding: even with `genome_json_schema()` guaranteeing
+    every `"key"`/`"*_key"` field is a STRING, the model still sometimes
+    writes the literal number itself in that slot (`Const(key="1e-8")`,
+    `Const(key="0.0")`) instead of a symbolic hyperparams name -- a schema
+    can enforce TYPE, not this kind of semantic intent. Whenever such a
+    reference isn't already a declared `hyperparams` key AND parses cleanly
+    as a float, this is almost certainly exactly that mistake (a real typo'd
+    symbolic name, e.g. `"sg_prev"`, does NOT parse as a float and is left
+    alone -- `validate_genome` still rejects those, which is correct, since
+    guessing a value for a genuinely undeclared name would be fabricating
+    intent, not repairing a mechanical slip). Mutates `genome.hyperparams`
+    in place and returns it for convenient chaining; safe to call on every
+    genome regardless of whether it needs repair (a no-op otherwise)."""
+    trees = [genome.direction_expr, genome.scale_expr, *genome.state_defs.values()]
+    for tree in trees:
+        for node in iter_nodes(tree):
+            for f in dataclasses.fields(node):
+                if f.name != "key" and not f.name.endswith("_key"):
+                    continue
+                key = getattr(node, f.name)
+                if key in genome.hyperparams:
+                    continue
+                try:
+                    value = float(key)
+                except (TypeError, ValueError):
+                    continue
+                genome.hyperparams[key] = value
+    return genome
 
 
 def _extract_hypothesis_name(hypothesis: str) -> str:
@@ -190,7 +221,7 @@ class DesignerAgent:
                 raw_text = self.backend.generate(prompt, schema=schema)
                 data = json.loads(raw_text)
                 rationale = data["rationale"]
-                genome = OptimizerGenome.from_dict(data["genome"])
+                genome = _repair_numeric_literal_keys(OptimizerGenome.from_dict(data["genome"]))
             except (
                 LLMBackendError,
                 json.JSONDecodeError,
@@ -734,7 +765,7 @@ class MultiAgentCrossoverOperator(CrossoverOperator):
                 raw_text = self.backend.generate(prompt, schema=schema)
                 data = json.loads(raw_text)
                 rationale = data["rationale"]
-                child = OptimizerGenome.from_dict(data["genome"])
+                child = _repair_numeric_literal_keys(OptimizerGenome.from_dict(data["genome"]))
             except (
                 LLMBackendError,
                 json.JSONDecodeError,

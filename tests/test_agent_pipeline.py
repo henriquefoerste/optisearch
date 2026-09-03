@@ -26,6 +26,7 @@ from optisearch.evolution.agents import (
     TheoristAgent,
     _extract_hypothesis_name,
     _fallback_engineer_report,
+    _repair_numeric_literal_keys,
     _ScreenedCandidate,
     _smoke_rank_key,
 )
@@ -194,6 +195,40 @@ def test_extract_hypothesis_name_reads_name_line():
 
 def test_extract_hypothesis_name_falls_back_when_no_name_line():
     assert _extract_hypothesis_name("no labeled format here") == "no labeled format here"
+
+
+# --- _repair_numeric_literal_keys (Round 2 finding: schema guarantees a *_key/key field is a STRING, not that it's a
+# real declared hyperparams name -- the model sometimes writes the literal number itself, e.g. Const(key="0.0")) ----
+
+
+def test_repair_numeric_literal_keys_fixes_a_literal_number_used_as_a_key():
+    bad = {
+        **_VALID_DESIGN,
+        "scale_expr": {"type": "Rsqrt", "eps_key": "1e-8", "x": {"type": "StateRef", "name": "v"}},
+    }
+    genome = _genome_from(bad)
+    assert "1e-8" not in genome.hyperparams
+    _repair_numeric_literal_keys(genome)
+    assert genome.hyperparams["1e-8"] == pytest.approx(1e-8)
+    assert validate_genome(genome)  # now passes the "*_key must exist in hyperparams" check
+
+
+def test_repair_numeric_literal_keys_leaves_a_genuine_typo_alone():
+    bad = {
+        **_VALID_DESIGN,
+        "scale_expr": {"type": "Rsqrt", "eps_key": "totally_undeclared_name", "x": {"type": "StateRef", "name": "v"}},
+    }
+    genome = _genome_from(bad)
+    _repair_numeric_literal_keys(genome)
+    assert "totally_undeclared_name" not in genome.hyperparams  # not a number -- correctly left for validate_genome
+    assert not validate_genome(genome)
+
+
+def test_repair_numeric_literal_keys_is_a_no_op_on_an_already_valid_genome():
+    genome = _genome_from(_VALID_DESIGN)
+    before = dict(genome.hyperparams)
+    _repair_numeric_literal_keys(genome)
+    assert genome.hyperparams == before
 
 
 # --- _smoke_rank_key ---------------------------------------------------------

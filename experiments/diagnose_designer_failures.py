@@ -8,11 +8,18 @@ in production -- see optisearch/evolution/agents.py -- so a PARSE_FAIL here refl
 same code path a real run would hit, not the older unconstrained prose+fence format.
 """
 import json
+import os
+import sys
 
-from optisearch.dsl.genome import OptimizerGenome
-from optisearch.dsl.validate import validate_genome
-from optisearch.evolution.llm_backend import backend_from_env
-from optisearch.evolution.llm_prompt import build_designer_prompt, genome_json_schema
+# `python path/to/script.py` sets sys.path[0] to the script's OWN directory,
+# not the CWD -- insert the repo root so `optisearch` resolves to THIS
+# checkout regardless of which worktree it's run from.
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from optisearch.dsl.genome import OptimizerGenome  # noqa: E402
+from optisearch.dsl.validate import validate_genome  # noqa: E402
+from optisearch.evolution.llm_backend import backend_from_env  # noqa: E402
+from optisearch.evolution.llm_prompt import build_designer_prompt, genome_json_schema  # noqa: E402
 
 with open("experiments/runs/agent_tuning_log.jsonl") as f:
     recs = [json.loads(line) for line in f]

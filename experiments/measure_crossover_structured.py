@@ -3,8 +3,16 @@ structured-output crossover generation, same parent pairs, same model.
 Not part of the production package -- throwaway measurement script kept for
 reproducibility; run from the repo root."""
 import json
+import os
 import sys
 import time
+
+# `python path/to/script.py` sets sys.path[0] to the script's OWN directory,
+# not the CWD -- insert the repo root (this file's parent's parent) so
+# `optisearch` resolves to THIS checkout regardless of which worktree it's
+# run from, instead of falling through to whatever the editable install
+# happens to point at.
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from optisearch.dsl.genome import OptimizerGenome
 from optisearch.dsl.validate import validate_genome
@@ -73,4 +81,5 @@ for mode_name, run_fn in [("UNCONSTRAINED", run_unconstrained), ("STRUCTURED", r
     print(f"{mode_name} summary: {dict(counts)}")
     parse_fail = counts.get("parse_error", 0) + counts.get("backend_error", 0)
     print(f"{mode_name} JSON/backend failure rate: {parse_fail}/{N_PER_MODE} = {100*parse_fail/N_PER_MODE:.0f}%")
-    print(f"{mode_name} overall success rate: {counts.get('success', 0)}/{N_PER_MODE} = {100*counts.get('success', 0)/N_PER_MODE:.0f}%")
+    success = counts.get("success", 0)
+    print(f"{mode_name} overall success rate: {success}/{N_PER_MODE} = {100*success/N_PER_MODE:.0f}%")
