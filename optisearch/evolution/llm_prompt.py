@@ -333,6 +333,25 @@ Respond in exactly this format:
 2. Then a single fenced ```json code block containing ONLY the child genome JSON, satisfying the schema and constraints
   above exactly."""
 
+# Structured-output twin of _TASK -- same guidance body, different response-format trailer, used by
+# MultiAgentCrossoverOperator (agents.py) via build_crossover_prompt(..., structured=True), paired with
+# genome_json_schema() passed as LLMBackend.generate(..., schema=...). LLMCrossoverOperator keeps using plain
+# _TASK/_TASK_SAME_ARCHITECTURE (prose+fence) unchanged -- structured=False is the default.
+_TASK_STRUCTURED = """\
+## Your task
+Produce ONE child genome that is a genuine crossover of these two parents: it must recognizably inherit a specific
+  mechanism from EACH parent (state a moment/scale/flag it borrowed from A, and a distinct one from B), not be a copy of
+  one parent or random noise. A good crossover typically takes the STATE/MOMENTUM mechanism from one parent and the
+  SCALE/NORMALIZATION mechanism (or a genome-level flag like cautious/orthogonalize_grad/decoupled weight decay) from the
+  other. Every mechanism you add must do what its node/flag description above says it does — if you can't point to which
+  description justifies a node, don't include it.
+
+Your response is constrained to a JSON object shaped exactly `{"rationale": <string>, "genome": <the genome object>}`
+  -- you cannot produce anything else, so there is no fence or surrounding prose to format. Put a short paragraph
+  (3-5 sentences) in "rationale": which mechanism came from Parent A, which from Parent B, and why the combination is a
+  coherent optimizer design — not just "both use a gradient". Put the child genome itself, satisfying the schema and
+  constraints above exactly, in "genome"."""
+
 # Used instead of `_TASK` when `build_crossover_prompt` detects the two
 # parents share a `structural_fingerprint()` -- identical direction/scale/
 # state trees and flags, differing only in hyperparameter values. `_TASK`'s
@@ -361,6 +380,24 @@ Respond in exactly this format:
 1. One short paragraph (3-5 sentences): what you chose to change relative to the shared architecture, and why.
 2. Then a single fenced ```json code block containing ONLY the child genome JSON, satisfying the schema and constraints
   above exactly."""
+
+# Structured-output twin of _TASK_SAME_ARCHITECTURE -- see _TASK_STRUCTURED's comment above.
+_TASK_SAME_ARCHITECTURE_STRUCTURED = """\
+## Your task
+Parent A and Parent B are the SAME architecture (identical direction_expr/scale_expr/state_defs trees and the same
+  cautious/orthogonalize_grad/lars_trust_ratio flags) -- they differ ONLY in hyperparameter values and/or
+  weight_decay_mode. There is no second mechanism here to borrow, so do not invent an unrelated new node just to look
+  different from the parents; that produces something that LOOKS like a crossover but isn't grounded in either
+  parent's actual design. Instead, produce ONE child that makes a genuinely considered choice between the two
+  parents' tunings: e.g. take whichever value or flag setting from each parent is more likely to help (say why), or a
+  principled interpolation of a shared hyperparameter. If you have a specific, well-justified reason a different
+  mechanism would improve on both parents, you may propose that instead -- but the response must say explicitly why,
+  not use novelty as a substitute for justification.
+
+Your response is constrained to a JSON object shaped exactly `{"rationale": <string>, "genome": <the genome object>}`
+  -- you cannot produce anything else, so there is no fence or surrounding prose to format. Put a short paragraph
+  (3-5 sentences) in "rationale": what you chose to change relative to the shared architecture, and why. Put the
+  child genome itself, satisfying the schema and constraints above exactly, in "genome"."""
 
 _PREAMBLE = """\
 You are assisting a research system that evolves neural-network gradient-based optimizers (like Adam, Lion, AdaBelief)
@@ -796,7 +833,14 @@ def build_reviewer_prompt(
     )
 
 
-def build_crossover_prompt(a: OptimizerGenome, b: OptimizerGenome, max_depth: int) -> str:
+def build_crossover_prompt(
+    a: OptimizerGenome, b: OptimizerGenome, max_depth: int, structured: bool = False
+) -> str:
+    """`structured=True` (used by `agents.py::MultiAgentCrossoverOperator`, paired with
+    `genome_json_schema()` passed as `LLMBackend.generate(..., schema=...)`) swaps the response-format trailer for
+    one describing the schema-enforced `{"rationale": ..., "genome": ...}` object shape instead of prose+fence --
+    same guidance body either way. `LLMCrossoverOperator` keeps calling this with the default `structured=False`
+    (unconstrained backend, prose+fence parsing) unchanged."""
     parent_a_json = json.dumps(a.to_dict(), indent=2)
     parent_b_json = json.dumps(b.to_dict(), indent=2)
     # `EvolutionLoop._produce_offspring` already skips calling this operator
@@ -806,7 +850,10 @@ def build_crossover_prompt(a: OptimizerGenome, b: OptimizerGenome, max_depth: in
     # `_TASK_SAME_ARCHITECTURE`'s docstring for why that still needs a
     # different prompt than two genuinely different parents.
     same_architecture = a.structural_fingerprint() == b.structural_fingerprint()
-    task = _TASK_SAME_ARCHITECTURE if same_architecture else _TASK
+    if structured:
+        task = _TASK_SAME_ARCHITECTURE_STRUCTURED if same_architecture else _TASK_STRUCTURED
+    else:
+        task = _TASK_SAME_ARCHITECTURE if same_architecture else _TASK
     return "\n\n".join(
         [
             _PREAMBLE,

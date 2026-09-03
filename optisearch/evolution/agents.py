@@ -648,10 +648,15 @@ class MultiAgentCrossoverOperator(CrossoverOperator):
     """The crossover counterpart of `MultiAgentImmigrantGenerator`, same
     "repeat until accepted, else best-of-N" screening loop (see module
     docstring), but the candidate-producing step is an LLM crossover of the
-    two given parents (`llm_prompt.py::build_crossover_prompt`, the same
-    prompt `LLMCrossoverOperator` uses) instead of a Theorist/Designer pair
-    -- there is no separate hypothesis to propose here, the crossover
-    rationale IS the design brief shown to the Engineer/Reviewer.
+    two given parents (`llm_prompt.py::build_crossover_prompt(..., structured=True)`,
+    the same prompt body `LLMCrossoverOperator` uses, with a different
+    response-format trailer) instead of a Theorist/Designer pair -- there is
+    no separate hypothesis to propose here, the crossover rationale IS the
+    design brief shown to the Engineer/Reviewer. Like `DesignerAgent`, this
+    requests Ollama structured output (`genome_json_schema()`) so the child
+    is guaranteed well-formed `{"rationale": ..., "genome": ...}` JSON --
+    `LLMCrossoverOperator` still uses the older unconstrained prose+fence
+    path (`structured=False`), unchanged.
 
     One `crossover()` call runs up to `crossover_attempts` cycles against
     the SAME prompt (LLM sampling is stochastic, so a retry is not a no-op,
@@ -720,18 +725,18 @@ class MultiAgentCrossoverOperator(CrossoverOperator):
         max_depth = ctx.get("max_genome_depth", DEFAULT_MAX_DEPTH)
         lr = ctx.get("lr", DEFAULT_DRY_RUN_LR)
         dry_run_steps = ctx.get("dry_run_steps", DEFAULT_DRY_RUN_STEPS)
-        prompt = build_crossover_prompt(a, b, max_depth)
+        prompt = build_crossover_prompt(a, b, max_depth, structured=True)
+        schema = genome_json_schema()
 
         best: _ScreenedCandidate | None = None
         for _attempt in range(self.crossover_attempts):
             try:
-                raw_text = self.backend.generate(prompt)
-                rationale, json_text = split_rationale_and_json(raw_text)
-                data = json.loads(json_text)
-                child = OptimizerGenome.from_dict(data)
+                raw_text = self.backend.generate(prompt, schema=schema)
+                data = json.loads(raw_text)
+                rationale = data["rationale"]
+                child = OptimizerGenome.from_dict(data["genome"])
             except (
                 LLMBackendError,
-                PromptExtractionError,
                 json.JSONDecodeError,
                 KeyError,
                 TypeError,

@@ -555,7 +555,7 @@ def test_crossover_accepts_on_first_attempt():
     child_design = {**_VALID_DESIGN, "name": "crossed"}
     backend = FakeBackend(
         [
-            _fenced("borrowed the running-max state from A, the fixed scale from B", child_design),
+            _structured("borrowed the running-max state from A, the fixed scale from B", child_design),
             "Trained fine on the smoke task.",
             _fenced("clear positive signal", {"verdict": "accept"}),
         ]
@@ -579,7 +579,7 @@ def test_crossover_accepts_on_first_attempt():
 def test_crossover_picks_best_of_n_when_reviewer_always_rejects():
     child_design = {**_VALID_DESIGN, "name": "crossed"}
     one_attempt = [
-        _fenced("rationale", child_design),
+        _structured("rationale", child_design),
         "Inconclusive.",
         _fenced("marginal, reject", {"verdict": "reject"}),
     ]
