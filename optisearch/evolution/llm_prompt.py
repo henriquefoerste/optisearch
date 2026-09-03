@@ -83,7 +83,13 @@ Leaves:
   that decays like 1/step); most step-dependence should go through BiasCorrect/DebiasWeight instead (which are
   beta**step-shaped, not linear).
 - StateRef(name) -> reads a state buffer's value as of last step (t-1). Must name an entry declared in state_defs.
-- Const(key) -> reads a scalar hyperparameter by name. This is the ONLY way a literal number enters the tree.
+- Const(key) -> reads a scalar hyperparameter by name. This is the ONLY way a literal number enters the tree --
+  there is NO other syntax for a bare number inside direction_expr/scale_expr/state_defs. If your formula needs
+  a specific constant (a clip bound like 2.0, an exponent like 0.5, a threshold like 1e-3), you MUST invent a
+  hyperparams entry for it (e.g. "clip_hi": 2.0) and write Const("clip_hi") -- never Const("2") or Const("0.5")
+  (the "key" field is always a NAME you chose, never the digits of the number itself; a real, observed mistake
+  is writing the number as a quoted string in the key slot, e.g. {{"type": "Const", "key": "1"}} instead of
+  adding a named hyperparams entry).
 
 Unary (x: Node):
 - Sign(x) -> elementwise sign(x) in {-1,0,1}. Deliberately DISCARDS the magnitude of x, keeps only its direction (this is
@@ -124,6 +130,12 @@ Composite:
   threshold_key (an "effective sample size" cutoff, meant to be a small integer-like value such as 5), and otherwise a
   specific ratio derived from RAdam's paper. Do NOT reach for this node just because you need "some adaptive scalar" — if
   what you actually want is LARS-style magnitude-aware scaling, that is the lars_trust_ratio flag below, not this node.
+
+## Every valid "type" string, exhaustive — do not invent a variant spelling of any of these
+Grad, StateRef, Param, LR, StepValue, Const, Sign, Abs, Sqrt, Square, Neg, Rsqrt, Centralize, ClipNorm, Norm, Mean,
+  Pow, Clamp, Add, Sub, Mul, Div, Max, Min, Lerp, BiasCorrect, DebiasWeight, Rectify. (Note it is "Div", not
+  "Divide"; "Sub", not "Subtract"; "Mul", not "Multiply" -- a real, observed mistake is inventing a longer-form
+  name that isn't in this exact list, which breaks parsing immediately.)
 
 ## Genome-level flags — NOT tree nodes, applied once by the compiler to the whole optimizer
 - "cautious" (bool): after computing direction*scale, zero out any coordinate where that update's sign disagrees with the
