@@ -25,8 +25,16 @@ class LLMBackendError(RuntimeError):
 
 class LLMBackend(abc.ABC):
     @abc.abstractmethod
-    def generate(self, prompt: str) -> str:
-        """Return the model's raw text completion for `prompt`."""
+    def generate(self, prompt: str, schema: dict | None = None) -> str:
+        """Return the model's raw text completion for `prompt`. `schema`, if
+        given, is a JSON Schema the response should be constrained to --
+        support is backend-specific (`OllamaBackend` maps it to Ollama's
+        grammar-constrained structured-output `format` field; a backend that
+        can't honor it is free to ignore the argument and fall back to plain
+        generation). Passing `schema` changes what a caller should expect
+        the raw response to look like -- see `llm_prompt.py::genome_json_schema`
+        for the specific shape (`{"rationale": ..., "genome": {...}}`, no
+        surrounding prose or code fence) used by `DesignerAgent`."""
 
 
 class OllamaBackend(LLMBackend):
@@ -46,15 +54,21 @@ class OllamaBackend(LLMBackend):
         self.timeout = timeout
         self.temperature = temperature
 
-    def generate(self, prompt: str) -> str:
-        payload = json.dumps(
-            {
-                "model": self.model,
-                "prompt": prompt,
-                "stream": False,
-                "options": {"temperature": self.temperature},
-            }
-        ).encode("utf-8")
+    def generate(self, prompt: str, schema: dict | None = None) -> str:
+        payload_dict = {
+            "model": self.model,
+            "prompt": prompt,
+            "stream": False,
+            "options": {"temperature": self.temperature},
+        }
+        if schema is not None:
+            # Ollama's structured-output support: constrains sampling itself
+            # (compiled to a grammar server-side) to only ever emit text that
+            # validates against this JSON Schema -- not a prompt instruction
+            # the model can ignore, a guarantee enforced at the token level.
+            # See https://ollama.com/blog/structured-outputs.
+            payload_dict["format"] = schema
+        payload = json.dumps(payload_dict).encode("utf-8")
         request = urllib.request.Request(
             f"{self.host}/api/generate",
             data=payload,

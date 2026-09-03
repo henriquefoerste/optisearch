@@ -26,12 +26,85 @@ that finding rather than pretending the prompt fixes it.
 
 from __future__ import annotations
 
+import dataclasses
+import functools
 import json
 import re
 
 from optisearch.dsl.genome import OptimizerGenome
+from optisearch.dsl.nodes import Node
 
 _JSON_FENCE_RE = re.compile(r"```json\s*(.*?)```", re.DOTALL | re.IGNORECASE)
+
+
+@functools.lru_cache(maxsize=1)
+def genome_json_schema() -> dict:
+    """A JSON Schema for `{"rationale": <string>, "genome": <OptimizerGenome dict>}`,
+    built by introspecting every registered `dsl.nodes.Node` subclass
+    (`Node.__subclasses__()` + `dataclasses.fields`) rather than hand-listing
+    them -- a new primitive added to `nodes.py` is automatically covered here
+    too. Every field on every node is either another `Node` (recursive
+    `$ref`) or a plain string (a hyperparameter/state-buffer-name reference
+    -- see `nodes.py`'s module docstring: fields are only ever one or the
+    other, never a bare number).
+
+    Passed as `LLMBackend.generate(..., schema=...)` to `DesignerAgent` --
+    for `OllamaBackend` this is compiled server-side into a sampling grammar
+    (see `llm_backend.py`), which makes the class of error this project has
+    actually hit (a mismatched brace, an invented node-type string, a
+    `Const` using `"value"` instead of `"key"`) IMPOSSIBLE to emit rather
+    than merely warned against in prose -- see the module docstring above
+    for the specific incident report-driven prompt wording alone didn't
+    reliably prevent. This is a STRUCTURAL guarantee only: it cannot express
+    the DSL's cross-referential rules (a `"*_key"` value must name an entry
+    that actually exists in `"hyperparams"`, a `StateRef` name must match a
+    `state_defs` key, the tree must reach `Grad()`) -- `validate_genome`
+    remains the gate for those, exactly as it already is for every other
+    genome-producing prompt in this module."""
+    node_defs: dict[str, dict] = {}
+    variants: list[dict] = []
+    for cls in Node.__subclasses__():
+        properties: dict[str, dict] = {"type": {"const": cls.__name__}}
+        required = ["type"]
+        for f in dataclasses.fields(cls):
+            properties[f.name] = {"$ref": "#/$defs/Node"} if f.type == "Node" else {"type": "string"}
+            required.append(f.name)
+        node_defs[cls.__name__] = {
+            "type": "object",
+            "properties": properties,
+            "required": required,
+            "additionalProperties": False,
+        }
+        variants.append({"$ref": f"#/$defs/{cls.__name__}"})
+    node_defs["Node"] = {"oneOf": variants}
+
+    genome_schema = {
+        "type": "object",
+        "properties": {
+            "name": {"type": "string"},
+            "state_defs": {"type": "object", "additionalProperties": {"$ref": "#/$defs/Node"}},
+            "direction_expr": {"$ref": "#/$defs/Node"},
+            "scale_expr": {"$ref": "#/$defs/Node"},
+            "hyperparams": {"type": "object", "additionalProperties": {"type": "number"}},
+            "weight_decay_mode": {"enum": ["none", "coupled", "decoupled"]},
+            "cautious": {"type": "boolean"},
+            "orthogonalize_grad": {"type": "boolean"},
+            "lars_trust_ratio": {"type": "boolean"},
+        },
+        "required": [
+            "name", "state_defs", "direction_expr", "scale_expr", "hyperparams",
+            "weight_decay_mode", "cautious", "orthogonalize_grad", "lars_trust_ratio",
+        ],
+        "additionalProperties": False,
+    }
+
+    return {
+        "type": "object",
+        "properties": {"rationale": {"type": "string"}, "genome": genome_schema},
+        "required": ["rationale", "genome"],
+        "additionalProperties": False,
+        "$defs": node_defs,
+    }
 
 
 class PromptExtractionError(ValueError):
@@ -428,19 +501,22 @@ You MUST also set hyperparams["lr"] to this genome's OWN base learning rate (see
   one that is Rsqrt-normalized every step, so it wants a correspondingly smaller lr to compensate). Do not copy a
   generic default like 0.001 without reasoning about THIS genome's own update magnitude.
 
-Respond in exactly this format:
-1. One short paragraph (3-5 sentences) mapping each hypothesis field to the specific DSL node(s)/flag(s) you used
-  for it, explicitly noting any place you had to approximate rather than implement it exactly, AND stating the lr
-  value you chose and why.
-2. Then a single fenced ```json code block containing ONLY the genome JSON, satisfying the schema and constraints
-  above exactly."""
+Your response is constrained to a JSON object shaped exactly `{{"rationale": <string>, "genome": <the genome
+  object>}}` -- you cannot produce anything else, so there is no fence or surrounding prose to format. Put a short
+  paragraph (3-5 sentences) in "rationale" mapping each hypothesis field to the specific DSL node(s)/flag(s) you
+  used for it, explicitly noting any place you had to approximate rather than implement it exactly, AND stating the
+  lr value you chose and why. Put the genome itself, satisfying the schema and constraints above exactly, in
+  "genome"."""
 
 
 def build_designer_prompt(hypothesis: str, max_depth: int) -> str:
     """Prompt for `agents.py::DesignerAgent`: same DSL vocabulary/schema/constraints text as
     `build_immigrant_prompt`/`build_crossover_prompt` (kept identical on purpose -- the Designer must respect the
     exact same hard constraints every other genome-producing prompt does), but grounded in a specific Theorist
-    hypothesis instead of a generic focus hint or a pair of parent genomes."""
+    hypothesis instead of a generic focus hint or a pair of parent genomes. Paired with `genome_json_schema()`
+    passed as `LLMBackend.generate(..., schema=...)` -- the response-shape instruction above describes a contract
+    the schema itself enforces server-side (see that function's docstring), not just a formatting request the
+    model could ignore."""
     return "\n\n".join(
         [
             _DESIGNER_PREAMBLE,

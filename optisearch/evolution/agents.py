@@ -96,6 +96,7 @@ from optisearch.evolution.llm_prompt import (
     build_engineer_report_prompt,
     build_reviewer_prompt,
     build_theorist_prompt,
+    genome_json_schema,
     split_rationale_and_json,
 )
 from optisearch.fitness.evaluator import SeedMetrics, evaluate_seed
@@ -154,16 +155,25 @@ class TheoristAgent:
 
 class DesignerAgent:
     """Wraps an `LLMBackend` to turn one Theorist hypothesis into a
-    validated `OptimizerGenome`. Same layered parse -> schema -> \
-    `validate_genome` pipeline, and the same "retry the same prompt a few
-    times, LLM sampling is stochastic" contract, as `LLMCrossoverOperator`/
-    `LLMImmigrantGenerator` (see their docstrings) -- this is that same
-    contract with a hypothesis-grounded prompt instead of a generic or
-    parent-genome-grounded one. Unlike those two, returning `None` here does
-    NOT trigger a random fallback by itself -- `MultiAgentImmigrantGenerator`
-    treats a failed Designer as "this hypothesis didn't pan out, ask the
-    Theorist for a fresh one" rather than substituting a random genome for a
-    hypothesis nobody asked for."""
+    validated `OptimizerGenome`. Requests structured output
+    (`genome_json_schema()`, passed as `LLMBackend.generate(...,
+    schema=...)`) so the response is guaranteed well-formed JSON shaped
+    `{"rationale": ..., "genome": ...}` -- no fence-searching, and no more
+    of the malformed-brace/invented-node-name failures this pipeline's own
+    tuning history (see `experiments/AGENT_IMMIGRANT_TUNING_REPORT.md`)
+    root-caused to a 7B model losing track of nesting on deep trees. That
+    guarantee is STRUCTURAL only (a backend that ignores `schema` just gets
+    plain, unconstrained text back, handled by the same `except` clause as
+    before); `validate_genome` remains the gate for everything the schema
+    can't express (a `"*_key"` naming a hyperparam that doesn't exist, a
+    `StateRef` to a missing buffer, gradient-reachability, dry-run
+    stability) -- same "retry the same prompt a few times, LLM sampling is
+    stochastic" contract as `LLMCrossoverOperator`/`LLMImmigrantGenerator`.
+    Unlike those two, returning `None` here does NOT trigger a random
+    fallback by itself -- `MultiAgentImmigrantGenerator` treats a failed
+    Designer as "this hypothesis didn't pan out, ask the Theorist for a
+    fresh one" rather than substituting a random genome for a hypothesis
+    nobody asked for."""
 
     def __init__(self, backend: LLMBackend) -> None:
         self.backend = backend
@@ -172,15 +182,15 @@ class DesignerAgent:
         self, hypothesis: str, max_depth: int, lr: float, dry_run_steps: int, max_attempts: int
     ) -> tuple[OptimizerGenome, str] | None:
         prompt = build_designer_prompt(hypothesis, max_depth)
+        schema = genome_json_schema()
         for _attempt in range(max_attempts):
             try:
-                raw_text = self.backend.generate(prompt)
-                rationale, json_text = split_rationale_and_json(raw_text)
-                data = json.loads(json_text)
-                genome = OptimizerGenome.from_dict(data)
+                raw_text = self.backend.generate(prompt, schema=schema)
+                data = json.loads(raw_text)
+                rationale = data["rationale"]
+                genome = OptimizerGenome.from_dict(data["genome"])
             except (
                 LLMBackendError,
-                PromptExtractionError,
                 json.JSONDecodeError,
                 KeyError,
                 TypeError,

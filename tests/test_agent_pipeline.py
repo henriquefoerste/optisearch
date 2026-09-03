@@ -47,10 +47,12 @@ class FakeBackend(LLMBackend):
         self.model = model
         self.calls = 0
         self.prompts: list[str] = []
+        self.schemas: list[dict | None] = []
 
-    def generate(self, prompt: str) -> str:
+    def generate(self, prompt: str, schema: dict | None = None) -> str:
         self.calls += 1
         self.prompts.append(prompt)
+        self.schemas.append(schema)
         response = self.responses[min(self.calls, len(self.responses)) - 1]
         if isinstance(response, Exception):
             raise response
@@ -59,6 +61,12 @@ class FakeBackend(LLMBackend):
 
 def _fenced(rationale: str, payload: dict) -> str:
     return f"{rationale}\n\n```json\n{json.dumps(payload, indent=2)}\n```\n"
+
+
+def _structured(rationale: str, genome_payload: dict) -> str:
+    """DesignerAgent's response shape when structured output (`genome_json_schema`) is requested: a single JSON
+    object `{"rationale": ..., "genome": ...}`, no surrounding prose or code fence -- see agents.py::DesignerAgent."""
+    return json.dumps({"rationale": rationale, "genome": genome_payload})
 
 
 _VALID_HYPOTHESIS = """\
@@ -224,7 +232,7 @@ def test_smoke_rank_key_prefers_higher_val_acc_among_equally_healthy():
 
 
 def test_designer_parses_valid_response_on_first_try():
-    backend = FakeBackend([_fenced("faithful mapping", _VALID_DESIGN)])
+    backend = FakeBackend([_structured("faithful mapping", _VALID_DESIGN)])
     agent = DesignerAgent(backend)
     result = agent.design(_VALID_HYPOTHESIS, max_depth=6, lr=0.01, dry_run_steps=5, max_attempts=3)
     assert result is not None
@@ -232,10 +240,11 @@ def test_designer_parses_valid_response_on_first_try():
     assert genome.name == "maxsign"
     assert rationale == "faithful mapping"
     assert backend.calls == 1
+    assert backend.schemas[0] is not None  # requested Ollama structured output
 
 
 def test_designer_recovers_after_one_bad_response():
-    backend = FakeBackend(["not json at all", _fenced("second try works", _VALID_DESIGN)])
+    backend = FakeBackend(["not json at all", _structured("second try works", _VALID_DESIGN)])
     agent = DesignerAgent(backend)
     result = agent.design(_VALID_HYPOTHESIS, max_depth=6, lr=0.01, dry_run_steps=5, max_attempts=3)
     assert result is not None
@@ -244,7 +253,7 @@ def test_designer_recovers_after_one_bad_response():
 
 def test_designer_returns_none_after_exhausting_attempts_on_invalid_genome():
     bad = {**_VALID_DESIGN, "direction_expr": {"type": "Const", "key": "phantom"}}
-    backend = FakeBackend([_fenced("plausible but broken", bad)] * 5)
+    backend = FakeBackend([_structured("plausible but broken", bad)] * 5)
     agent = DesignerAgent(backend)
     result = agent.design(_VALID_HYPOTHESIS, max_depth=6, lr=0.01, dry_run_steps=5, max_attempts=3)
     assert result is None
@@ -388,7 +397,7 @@ def test_full_pipeline_accepts_on_first_attempt():
     backend = FakeBackend(
         [
             _VALID_HYPOTHESIS,
-            _fenced("faithful mapping", _VALID_DESIGN),
+            _structured("faithful mapping", _VALID_DESIGN),
             "Training was stable and clearly above baseline.",
             _fenced("clear positive signal", {"verdict": "accept"}),
         ]
@@ -420,7 +429,7 @@ def test_full_pipeline_uses_designer_proposed_lr_not_the_smoke_default():
     backend = FakeBackend(
         [
             _VALID_HYPOTHESIS,
-            _fenced("faithful mapping, lr=0.01 chosen for the sign-based direction", design_with_lr),
+            _structured("faithful mapping, lr=0.01 chosen for the sign-based direction", design_with_lr),
             "Trained at lr=0.01 as proposed by the Designer.",
             _fenced("clear positive signal", {"verdict": "accept"}),
         ]
@@ -444,7 +453,7 @@ def test_picks_best_of_n_smoke_result_when_reviewer_always_rejects():
     # "repeat until accepted, else best-of-N" contract must return the best-trained one, NOT the random fallback.
     one_attempt = [
         _VALID_HYPOTHESIS,
-        _fenced("faithful mapping", _VALID_DESIGN),
+        _structured("faithful mapping", _VALID_DESIGN),
         "Inconclusive smoke test.",
         _fenced("marginal, reject", {"verdict": "reject"}),
     ]
