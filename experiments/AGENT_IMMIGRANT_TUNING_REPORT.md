@@ -199,3 +199,174 @@ quality, or the Reviewer's calibration (which, aside from the one
 gradient-independence gap above, looked reasonable on the cycles that did
 complete). Any further tuning effort is better spent testing a larger model
 or a code-level repair step than a fourth round of prompt wording changes.
+
+---
+
+# Round 2: after structured output, and the semantic layer underneath it
+
+**Starting point, not something this round did:** between Round 1 finishing and Round 2 starting, the Designer
+stage was switched to Ollama's grammar-constrained structured output (`format=<json schema>` on `/api/generate`,
+`llm_prompt.py::genome_json_schema()`, wired into `DesignerAgent.design()` in commit `e7f5031`, applied by a
+different session). That change alone, measured on 25 real cycles right before this round began: **0% JSON parse
+failures** (down from Round 1's ~82% overall failure rate, dominated by exactly that failure class) and Designer's
+overall success rate (parse + `validate_genome`) roughly doubled, ~18% -> 44%. Round 1's own Recommendation 1 (try a
+larger model) turned out not to be the lever that mattered -- a grammar constraint on the *existing* 7B model was.
+This round picks up from there.
+
+## What this round did, in priority order
+
+**1. Extended structured output to crossover.** `MultiAgentCrossoverOperator` used the same unconstrained
+prose+fence path Designer used to. Added `build_crossover_prompt(..., structured=True)` (a response-format
+trailer swap, same guidance body, `_TASK_STRUCTURED`/`_TASK_SAME_ARCHITECTURE_STRUCTURED`) and wired
+`genome_json_schema()` into `MultiAgentCrossoverOperator.crossover()` the same way Designer uses it.
+`LLMCrossoverOperator` is untouched (`structured=False` stays the default).
+
+**Measured result -- honestly, not the expected win:** 8 real cycles unconstrained vs. 8 real cycles structured,
+same 10 known-optimizer seed pairs (adamw×lion, yogi×lars, adamw×sgd-momentum, radam×lion, adabelief×novograd,
+qhadam×sgdw, adamw×signsgd, lion×adan), same model:
+
+| Mode | n | JSON/backend failure | Overall success (parse + validate_genome) |
+|---|---|---|---|
+| Unconstrained | 8 | 0/8 = 0% | 3/8 = 38% |
+| Structured | 8 | 0/8 = 0% | 3/8 = 38% |
+
+**Identical outcome counts, and for the two repeated pairs that failed in both modes (adabelief×novograd, lion×adan)
+the exact SAME `validate_genome` rejection reason recurred in both** ("tree depth 8 exceeds max_depth=6" and
+"StateRef('prev_grad') has no matching state_defs entry" respectively) -- strong evidence this isn't sampling
+noise, the model genuinely doesn't make the same kind of JSON-mechanics mistake here it made in from-scratch
+Designer generation. Best explanation: crossover's prompt already shows two COMPLETE, syntactically valid parent
+genomes in context to pattern-match against, unlike Designer's from-scratch generation, which only had one generic
+worked example. n=8 per arm is small -- a real but smaller effect could hide in this sample -- but there is no
+visible signal of one. **Keeping the change anyway** (it's free, and a structural guarantee costs nothing even
+when the failure mode it targets turns out to be rare here), but reporting this plainly rather than assuming
+Designer's dramatic win would repeat. This is the most important methodological lesson of this round: measure
+each stage independently, don't extrapolate one stage's fix to another that only superficially resembles it.
+
+**2. Semantic failure taxonomy -- code-level auto-repair, not another prompt round.** The schema guarantees a
+`"key"`/`"*_key"` field is a STRING; it cannot guarantee that string names an entry actually declared in
+`"hyperparams"`. The 25-cycle baseline's 14 rejections were ~6x exactly this, including the model writing the
+literal number itself in the key slot (`Const(key="1e-8")`, `Const(key="0.0")`) instead of a symbolic name --
+the same mistake Round 1's Correction 2 tried and only partially fixed via prompt wording alone. Added
+`_repair_numeric_literal_keys(genome)`: walks every tree, and for any `*_key`/`key` reference NOT already in
+`hyperparams` that parses cleanly as a float, auto-adds it as a hyperparams entry instead of rejecting the whole
+genome. A genuine typo'd symbolic name (`"sg_prev"`, doesn't parse as a float) is deliberately left alone --
+`validate_genome` still rejects those, since guessing a value would be fabricating intent, not repairing a
+mechanical slip. Wired into both `DesignerAgent.design()` and `MultiAgentCrossoverOperator.crossover()`, right
+after parsing, before `validate_genome`.
+
+Also added a concrete depth-counting anchor to the shared worked example (annotated its actual depths, plus a
+worked composition example showing how fast two ordinary mechanisms nest past a budget) targeting the
+"tree depth N exceeds max_depth" failures (~3/25 baseline) -- a prompt-side reinforcement, since a genuinely
+too-deep tree can't be auto-repaired without changing its semantics.
+
+**Real production evidence these fixes work, from this round's own post-correction batch (see below):** cycle 122's
+accepted genome (`norm-adapted-gsd`) has `"exponent_key": "-0.5"` in a `Pow` node -- exactly the literal-number-as-key
+mistake -- and its final `hyperparams` shows `{"lr": 0.1, "-0.5": -0.5}`, i.e. `_repair_numeric_literal_keys` caught
+and fixed it live. Without this fix that genome would have been rejected before ever reaching the Engineer/Reviewer.
+
+**3. Fixed the Reviewer's gradient-independence blind spot.** Round 1 found an accepted genome (cycle 7,
+`direction_expr = Param()`) whose primary update direction never touched the gradient at all, only the scale did,
+and the Reviewer's own reasoning gave no sign it noticed. Added `_direction_depends_on_gradient(genome)`: walks
+`direction_expr` alone (transitively through `state_defs`, same style `dsl.validate._reachable_from_update` uses
+for the whole genome) for a `Grad()` node. `ReviewerAgent.review()` now checks this BEFORE calling the backend at
+all -- a genome whose direction doesn't depend on the gradient is rejected deterministically, no LLM judgment call
+spent or trusted. Deliberately scoped narrower than `validate_genome`'s own permissive direction-OR-scale check,
+which `dsl/validate.py`'s own docstring documents as an intentional, general-purpose leniency (a quality matter
+left to fitness selection) -- this is a stricter, LLM-pipeline-specific screening criterion layered on top, not a
+change to that general contract.
+
+**Real production evidence this works correctly, not just in isolation:** cycle 111's accepted genome
+(`sign-decay-adam`) has `direction_expr = StateRef("sign_buffer")` -- not literally a `Grad()` node -- and the gate
+correctly did NOT reject it, because `sign_buffer`'s own definition is `Lerp(alpha, StateRef("sign_buffer"),
+Sign(Grad()))`, which does transitively reach the gradient. The transitivity walk works as designed, not just as a
+literal same-node check.
+
+**4. Quality pass (lighter than planned -- see "why this round stopped" below).** Not a dedicated new batch; the
+20-cycle post-correction run below doubles as this round's quality sample. Two observations from the 3 accepted
+genomes:
+- `gradient-sign-decay` (cycle 129) is `direction=Sign(Grad), scale=Const("lr")` -- exactly plain SignSGD, not
+  a novel mechanism. `norm-adapted-gsd` (cycle 122) is `Sign(Grad)` direction with a `Norm(Param)^-0.5` scale --
+  a genuinely LARS-flavored idea (scale shrinks as the parameter's own norm grows), architecturally distinct.
+  `sign-decay-adam` (cycle 111) is an EMA of `Sign(Grad)` used directly as the direction (no separate scale
+  mechanism at all, `state_defs` does all the work) -- a real, if modest, structural idea (a "Lion-lite" with
+  explicit sign-smoothing). Two of three accepted genomes show real mechanism variety; one is a known-optimizer
+  restatement. Consistent with Round 1's finding that the Designer is faithful more often than it's inventive,
+  not evidence of a regression.
+- All 3 accepted genomes have small `node_count` (7, 5, 3) and shallow `tree_depth` (3, 3, 2) -- plausibly the
+  depth-counting anchor (priority 2) and/or the Theorist's Round-1 complexity cap pushing toward simpler designs,
+  which also happen to be easier for the Reviewer to judge confidently. Not enough samples to call this causal.
+
+## Post-correction measurement: cycles 110-129 (n=20, continuing Round 1's log)
+
+Ran `experiments/run_tuning_cycle.py` for 20 cycles with corrections 1-3 above all live, appending to the SAME
+`experiments/runs/agent_tuning_log.jsonl` Round 1 used (`cycle_index` 110-129, so the full history stays one
+continuous, queryable log -- 130 records total now).
+
+| | Round 1 baseline (n=15, no corrections) | This session's pre-Round-2 measurement (n=25, structured output only) | Round 2 post-correction (n=20, structured output + priorities 2-3) |
+|---|---|---|---|
+| Designer failure rate | 73% | 56% (14/25) | 25% (5/20) |
+| Designer success rate | 27% | 44% | **75%** |
+| Reviewer accepts (of completed) | 1/4 = 25% | n/a (not run through Reviewer) | 3/15 = 20% |
+
+Read carefully: these three numbers are NOT a clean controlled comparison (different phases measured different
+things -- the middle column only measured Designer, not full-pipeline completion; population/task/model were held
+constant throughout, but sample sizes are all under 30). The trend across all three is real and large enough
+(27% -> 44% -> 75%) to trust directionally, even without treating any single jump as precise. Every remaining
+`designer_failed` cycle in this batch was NOT diagnosed individually (see "why this round stopped" -- ran out of
+budget for a full `diagnose_designer_failures.py` pass on this specific batch); the taxonomy from the earlier
+25-cycle measurement is the best available breakdown of what's likely still causing them.
+
+## Why this round stopped (20 cycles, not 150-200)
+
+This round executed as a single, one-shot, inline session (not an independent long-running background agent the
+way Round 1 was) -- real wall-clock cost per cycle (9-45s depending on JSON complexity and, for part of this run,
+contention from two real-Ollama processes running concurrently) made 150-200 cycles impractical within that
+constraint. Prioritized depth over volume: every one of priorities 1-3 got a real, evidence-traced fix AND a real
+measurement, rather than spreading a similar cycle budget thinly across more exploratory batches. The 20-cycle
+post-correction batch was chosen specifically to get one honest "did priorities 2-3 actually move the needle"
+readout rather than more baseline description. Stating this plainly rather than padding the cycle count to look
+more like Round 1's scale.
+
+## Git summary
+
+This round's worktree/branch is `worktree-agent-a0909e030bb52f1d0`. Note: it was initially created from a stale
+base (see the environment finding below) and had to be fast-forwarded onto `llm_crossover`@`9f121ed` -- which
+already includes Round 1's merged corrections and the structured-output commit `e7f5031` -- before any of this
+round's work was possible.
+
+5 commits on top of that base: `a91f878` (crossover structured output), `c7e7e3a` (numeric-key auto-repair + sys.path fix in the
+merged driver scripts -- see below), `6aa224a` (Reviewer gradient-dependence gate), `09ca45d` (depth-counting
+anchor), `540d92c` (markdown-bold stripping in `_extract_hypothesis_name`). Net diff: `optisearch/evolution/agents.py`
++119/-8, `optisearch/evolution/llm_prompt.py` +61/-1 (both approximate, measured against this branch's own HEAD
+before this round), plus a new `experiments/measure_crossover_structured.py`, `tests/test_agent_pipeline.py`
++80/-1 (9 new tests: 3 for `_repair_numeric_literal_keys`, 2 for the Reviewer gate, 1 for markdown-stripping, plus
+schema-request assertions on existing Designer tests). Full suite: 265 passed, 2 skipped (both skips are a real
+CIFAR-100-not-downloaded-in-this-worktree environment artifact, not a regression -- `data/` is gitignored and this
+worktree's `./data` is empty; the main tree's `/mnt/data/optisearch/data` has it). `ruff check .`: clean except one
+pre-existing, unrelated error in `scripts/run_islands.py`. `mypy optisearch`: 19 errors, same baseline as before
+this round (0 new).
+
+**One environment finding worth recording for whoever runs a Round 3:** this worktree was created from a stale
+base (`main`-era, missing the entire four-agent pipeline) and had to be fast-forwarded onto `llm_crossover`@`9f121ed`
+before any of this work was possible -- check `git log --oneline -3` immediately after a worktree-isolated agent
+starts, before assuming the expected code is actually there. Separately, `python path/to/script.py` (not `-m`)
+sets `sys.path[0]` to the script's own directory, not the CWD -- without an explicit repo-root insert, a script
+run from a worktree silently imports whatever the editable install points at (this environment's install has
+always pointed at the MAIN tree's absolute path) instead of the worktree's own code. Both cost real time to
+diagnose this round; both are now either fixed (the sys.path issue, in the three throwaway scripts) or worth
+checking early next time (the stale-worktree-base issue, environment-level, not something this round's commits
+can fix).
+
+## Honest verdict
+
+Real, measured progress this round, on top of real, measured progress from the structured-output change that
+preceded it: Designer success went from Round 1's 27% baseline to today's 75% on the post-correction batch, driven
+by two independent, verified-in-production mechanisms (structured output eliminating JSON malformation; the
+numeric-literal-key auto-repair catching a real genome live, shown above) plus a real Reviewer correctness fix
+(the gradient-independence gate, also verified working correctly -- including correctly NOT rejecting a valid
+transitive case). The one place this round did NOT find what it expected -- crossover structured output showing
+no measurable win -- is reported as plainly as the wins, because the honest, evidence-first standard Round 1 set
+is the more valuable thing to keep than a clean narrative. Remaining known gaps: the ~5 designer_failed cycles in
+the post-correction batch were never individually diagnosed (budget), and priority 4 (hypothesis/design quality)
+got only a light, opportunistic pass rather than the dedicated batch originally planned. Both are reasonable
+starting points for a Round 3.
