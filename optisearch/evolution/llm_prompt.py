@@ -192,11 +192,28 @@ This mini-AdamW-like genome shows every JSON mechanic you need: a "key"/"*_key" 
 {{
   "name": "worked-example",
   "state_defs": {{
-    "m": {{"type": "Lerp", "beta_key": "beta1", "a": {{"type": "StateRef", "name": "m"}}, "b": {{"type": "Grad"}}}},
-    "v": {{"type": "Lerp", "beta_key": "beta2", "a": {{"type": "StateRef", "name": "v"}}, "b": {{"type": "Square", "x": {{"type": "Grad"}}}}}}
+    "m": {{
+      "type": "Lerp", "beta_key": "beta1",
+      "a": {{"type": "StateRef", "name": "m"}},
+      "b": {{"type": "Grad"}}
+    }},
+    "v": {{
+      "type": "Lerp", "beta_key": "beta2",
+      "a": {{"type": "StateRef", "name": "v"}},
+      "b": {{"type": "Square", "x": {{"type": "Grad"}}}}
+    }}
   }},
-  "direction_expr": {{"type": "BiasCorrect", "beta_key": "beta1", "inner": {{"type": "StateRef", "name": "m"}}}},
-  "scale_expr": {{"type": "Rsqrt", "eps_key": "eps", "x": {{"type": "BiasCorrect", "beta_key": "beta2", "inner": {{"type": "StateRef", "name": "v"}}}}}},
+  "direction_expr": {{
+    "type": "BiasCorrect", "beta_key": "beta1",
+    "inner": {{"type": "StateRef", "name": "m"}}
+  }},
+  "scale_expr": {{
+    "type": "Rsqrt", "eps_key": "eps",
+    "x": {{
+      "type": "BiasCorrect", "beta_key": "beta2",
+      "inner": {{"type": "StateRef", "name": "v"}}
+    }}
+  }},
   "hyperparams": {{"lr": 0.001, "beta1": 0.9, "beta2": 0.999, "eps": 1e-08}},
   "weight_decay_mode": "decoupled",
   "cautious": false,
