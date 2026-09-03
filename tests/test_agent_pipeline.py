@@ -419,6 +419,42 @@ def test_reviewer_ignores_an_unrecognized_verdict_string():
     assert verdict.accept is False
 
 
+def test_reviewer_rejects_gradient_independent_direction_without_calling_backend():
+    # Round 2 tuning finding: a genome whose scale reaches Grad() but whose direction is just Param() (no gradient
+    # dependence at all) used to slip past the Reviewer -- this is now a hard, deterministic pre-check.
+    genome_independent_direction = _genome_from({
+        **_VALID_DESIGN,
+        "direction_expr": {"type": "Param"},
+        "scale_expr": {"type": "Rsqrt", "eps_key": "eps", "x": {"type": "StateRef", "name": "v"}},
+    })
+    backend = FakeBackend([_fenced("looks good", {"verdict": "accept"})])  # would accept if the backend were asked
+    agent = ReviewerAgent(backend)
+    verdict = agent.review(
+        _VALID_HYPOTHESIS, genome_independent_direction, "n/a", _ok_metrics(), "synthetic", 1, 0.01, 0.25, 1
+    )
+    assert verdict.accept is False
+    assert backend.calls == 0  # rejected before spending a backend call
+    assert "direction_expr never reaches Grad" in verdict.reasoning
+
+
+def test_reviewer_accepts_direction_that_reaches_grad_via_state_defs():
+    # direction_expr itself doesn't literally contain Grad(), but transitively reaches it through a StateRef --
+    # must NOT be flagged by the new gate (matches dsl.validate._reachable_from_update's own transitivity rule).
+    genome_indirect = _genome_from({
+        **_VALID_DESIGN,
+        "state_defs": {"m": {"type": "Lerp", "beta_key": "beta1", "a": {"type": "StateRef", "name": "m"},
+                              "b": {"type": "Grad"}}},
+        "direction_expr": {"type": "Sign", "x": {"type": "StateRef", "name": "m"}},
+    })
+    backend = FakeBackend([_fenced("looks good", {"verdict": "accept"})])
+    agent = ReviewerAgent(backend)
+    verdict = agent.review(
+        _VALID_HYPOTHESIS, genome_indirect, "n/a", _ok_metrics(), "synthetic", 1, 0.01, 0.25, 1
+    )
+    assert backend.calls == 1  # NOT short-circuited -- direction does depend on the gradient, just indirectly
+    assert verdict.accept is True
+
+
 # --- MultiAgentImmigrantGenerator (full pipeline) ----------------------------
 
 

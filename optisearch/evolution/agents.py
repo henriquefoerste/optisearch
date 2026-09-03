@@ -86,7 +86,7 @@ import os
 import random
 
 from optisearch.dsl.genome import OptimizerGenome
-from optisearch.dsl.nodes import count_nodes, iter_nodes, tree_depth
+from optisearch.dsl.nodes import Grad, StateRef, count_nodes, iter_nodes, tree_depth
 from optisearch.dsl.validate import DEFAULT_DRY_RUN_LR, DEFAULT_DRY_RUN_STEPS, DEFAULT_MAX_DEPTH, validate_genome
 from optisearch.evolution.crossover import CrossoverOperator, RandomCrossover, _short
 from optisearch.evolution.immigrant import ImmigrantGenerator, RandomImmigrantGenerator
@@ -111,6 +111,37 @@ _KNOWN_OPTIMIZER_NAMES = tuple(lib.ALL_FACTORIES.keys())
 def _complexity(genome: OptimizerGenome) -> tuple[int, int]:
     trees = [genome.direction_expr, genome.scale_expr, *genome.state_defs.values()]
     return sum(count_nodes(t) for t in trees), max(tree_depth(t) for t in trees)
+
+
+def _direction_depends_on_gradient(genome: OptimizerGenome) -> bool:
+    """Whether `direction_expr` ALONE (transitively through `StateRef` into
+    the `state_defs` entries it names, same walk `dsl.validate`'s
+    `_reachable_from_update` uses for direction+scale together) reaches a
+    `Grad()` node. Narrower, deliberately, than `validate_genome`'s own
+    gradient-reachability check, which is an OR across direction AND scale
+    -- `validate.py`'s own docstring documents that permissiveness as
+    intentional ("how much a genome should lean on the gradient... is a
+    matter of quality, left to fitness-driven selection"), correct for a
+    structural gate every genome passes through regardless of origin.
+    The Reviewer is a different kind of gate (an LLM-pipeline-specific
+    QUALITY screen), and Round 2 tuning found a real example this
+    permissiveness let through it: an accepted genome with
+    `direction_expr = Param()` -- the update's primary direction never
+    touches the gradient at all, closer to pure exponential decay than
+    gradient descent, and the Reviewer's own reasoning gave no sign it
+    noticed even with the full genome JSON in front of it. Exposed as a
+    hard, deterministic fact `ReviewerAgent.review` gates on directly,
+    not left for the LLM to (unreliably) derive from the raw tree."""
+    visited: set[str] = set()
+
+    def walk(node):
+        for n in iter_nodes(node):
+            yield n
+            if isinstance(n, StateRef) and n.name in genome.state_defs and n.name not in visited:
+                visited.add(n.name)
+                yield from walk(genome.state_defs[n.name])
+
+    return any(isinstance(n, Grad) for n in walk(genome.direction_expr))
 
 
 def _repair_numeric_literal_keys(genome: OptimizerGenome) -> OptimizerGenome:
@@ -399,6 +430,19 @@ class ReviewerAgent:
         baseline_acc: float,
         max_attempts: int,
     ) -> ReviewVerdict:
+        # Hard, deterministic gate -- see _direction_depends_on_gradient's
+        # docstring for why this can't be left to the LLM's own reading of
+        # the tree. No backend call spent on a genome that fails it.
+        if not _direction_depends_on_gradient(genome):
+            return ReviewVerdict(
+                accept=False,
+                reasoning=(
+                    "Rejected by a deterministic pre-check: direction_expr never reaches Grad() (even transitively "
+                    "through state_defs), so the update's primary direction does not depend on the gradient at all "
+                    "-- closer to pure decay/normalization than gradient-based optimization, regardless of what the "
+                    "scale expression does."
+                ),
+            )
         node_count, depth = _complexity(genome)
         prompt = build_reviewer_prompt(
             hypothesis=hypothesis,
