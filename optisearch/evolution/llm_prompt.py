@@ -156,7 +156,13 @@ Leaves:
   that decays like 1/step); most step-dependence should go through BiasCorrect/DebiasWeight instead (which are
   beta**step-shaped, not linear).
 - StateRef(name) -> reads a state buffer's value as of last step (t-1). Must name an entry declared in state_defs.
-- Const(key) -> reads a scalar hyperparameter by name. This is the ONLY way a literal number enters the tree.
+- Const(key) -> reads a scalar hyperparameter by name. This is the ONLY way a literal number enters the tree --
+  there is NO other syntax for a bare number inside direction_expr/scale_expr/state_defs. If your formula needs
+  a specific constant (a clip bound like 2.0, an exponent like 0.5, a threshold like 1e-3), you MUST invent a
+  hyperparams entry for it (e.g. "clip_hi": 2.0) and write Const("clip_hi") -- never Const("2") or Const("0.5")
+  (the "key" field is always a NAME you chose, never the digits of the number itself; a real, observed mistake
+  is writing the number as a quoted string in the key slot, e.g. {{"type": "Const", "key": "1"}} instead of
+  adding a named hyperparams entry).
 
 Unary (x: Node):
 - Sign(x) -> elementwise sign(x) in {-1,0,1}. Deliberately DISCARDS the magnitude of x, keeps only its direction (this is
@@ -197,6 +203,12 @@ Composite:
   threshold_key (an "effective sample size" cutoff, meant to be a small integer-like value such as 5), and otherwise a
   specific ratio derived from RAdam's paper. Do NOT reach for this node just because you need "some adaptive scalar" — if
   what you actually want is LARS-style magnitude-aware scaling, that is the lars_trust_ratio flag below, not this node.
+
+## Every valid "type" string, exhaustive — do not invent a variant spelling of any of these
+Grad, StateRef, Param, LR, StepValue, Const, Sign, Abs, Sqrt, Square, Neg, Rsqrt, Centralize, ClipNorm, Norm, Mean,
+  Pow, Clamp, Add, Sub, Mul, Div, Max, Min, Lerp, BiasCorrect, DebiasWeight, Rectify. (Note it is "Div", not
+  "Divide"; "Sub", not "Subtract"; "Mul", not "Multiply" -- a real, observed mistake is inventing a longer-form
+  name that isn't in this exact list, which breaks parsing immediately.)
 
 ## Genome-level flags — NOT tree nodes, applied once by the compiler to the whole optimizer
 - "cautious" (bool): after computing direction*scale, zero out any coordinate where that update's sign disagrees with the
@@ -245,16 +257,66 @@ _SCHEMA_AND_CONSTRAINTS = """\
 
 A Node in JSON is: {{"type": "<ClassName>", "<field>": <value or nested Node>, ...}}
 
+## Worked example (a complete, valid genome — study the EXACT nesting and field names)
+This mini-AdamW-like genome shows every JSON mechanic you need: a "key"/"*_key" field is always a STRING that
+  names an entry in "hyperparams" (never the number itself), every field a node's constructor lists below is
+  present (none omitted), and StateRef names match state_defs keys exactly.
+```json
+{{
+  "name": "worked-example",
+  "state_defs": {{
+    "m": {{
+      "type": "Lerp", "beta_key": "beta1",
+      "a": {{"type": "StateRef", "name": "m"}},
+      "b": {{"type": "Grad"}}
+    }},
+    "v": {{
+      "type": "Lerp", "beta_key": "beta2",
+      "a": {{"type": "StateRef", "name": "v"}},
+      "b": {{"type": "Square", "x": {{"type": "Grad"}}}}
+    }}
+  }},
+  "direction_expr": {{
+    "type": "BiasCorrect", "beta_key": "beta1",
+    "inner": {{"type": "StateRef", "name": "m"}}
+  }},
+  "scale_expr": {{
+    "type": "Rsqrt", "eps_key": "eps",
+    "x": {{
+      "type": "BiasCorrect", "beta_key": "beta2",
+      "inner": {{"type": "StateRef", "name": "v"}}
+    }}
+  }},
+  "hyperparams": {{"lr": 0.001, "beta1": 0.9, "beta2": 0.999, "eps": 1e-08}},
+  "weight_decay_mode": "decoupled",
+  "cautious": false,
+  "orthogonalize_grad": false,
+  "lars_trust_ratio": false,
+  "metadata": {{}}
+}}
+```
+Note `"eps_key": "eps"` above (a KEY NAME) paired with `"eps": 1e-08` inside "hyperparams" (the actual VALUE) --
+  a real, observed failure mode is writing `"eps_key": "1e-08"` directly (the number itself, or its string form,
+  in the key-name slot) instead of naming a hyperparams entry. Every `*_key`/`key` field is ALWAYS one of the
+  string names already declared in "hyperparams", never a literal number.
+
 ## Hard constraints (violating ANY of these makes the genome invalid/unusable)
-1. Every "key"/"*_key" field value must exist in "hyperparams".
+1. Every "key"/"*_key" field value must be a STRING that exists in "hyperparams" -- never a literal number
+   (see the worked example's warning above).
 2. Every StateRef(name) must have a matching entry in "state_defs".
 3. "direction_expr" or "scale_expr" must reach a Grad() node — directly, or by following a StateRef into its
    state_defs entry, transitively. A genome whose output never depends on the gradient at all is invalid.
 4. Keep every tree (each state_defs entry, direction_expr, scale_expr) shallow — depth <= {max_depth} is safe.
 5. Every node must be used for what it actually computes (see descriptions above) — a hyperparameter that merely
    fits a field's type is not sufficient justification for using that node there.
-6. Output must be strictly valid JSON: no comments, no trailing commas, lowercase true/false, plain numbers
-   (e.g. 1e-8, not 1e-8f), and no field name repeated twice in the same object."""
+6. Every field listed in a node's description above is REQUIRED -- e.g. Sign/Sqrt/Square/Neg/Rsqrt/Norm/Pow all
+   need their "x" field present, Const always needs "key" present. Do not omit a field because its value seems
+   implied; a missing required field makes the whole response unparseable, not just that one node.
+7. Output must be strictly valid JSON: no comments, no trailing commas, lowercase true/false, plain numbers
+   (e.g. 1e-8, not 1e-8f), and no field name repeated twice in the same object.
+8. Respond with EXACTLY ONE fenced ```json code block containing ONLY the genome object above -- nothing else
+   inside the fence, and no second JSON-like block anywhere else in your response (prose belongs before the
+   fence, never after it, and never as another {{...}} elsewhere)."""
 
 _TASK = """\
 ## Your task
@@ -399,7 +461,10 @@ An optimizer here is: zero or more STATE buffers (each an expression re-computed
   per-parameter-MATRIX representation this tree-based, per-element DSL does not have.
 - Reductions across DIFFERENT parameters/tensors (a global gradient norm over the whole model, cross-layer statistics).
 - Per-step PHASE-SWITCHING logic shared across the whole optimizer, or state that alternates behavior by step parity.
-- Loss-value or closure dependence (the update may only depend on gradients/state/the parameter itself, not the loss)."""
+- Loss-value or closure dependence (the update may only depend on gradients/state/the parameter itself, not the loss).
+- Exponential/logarithmic/trigonometric functions of a tensor -- there is no Exp/Log/Sin node. If a mechanism needs
+  exponential DECAY over training, build it from what exists instead: a Lerp-based EMA already decays
+  geometrically, or beta**step-shaped terms (BiasCorrect/DebiasWeight) already are an exponential of step count."""
 
 _THEORIST_FOCUS_HINTS = (
     "Focus on VARIANCE REDUCTION or robustness to noisy/heavy-tailed gradients -- what would make an update less "
@@ -427,6 +492,12 @@ Propose exactly ONE hypothesis for a new optimizer mechanism. {focus_hint}
 Do not simply redescribe one of these already-known optimizers in this project's library under a new name (a
   hypothesis that IS one of these, even with a cosmetic twist, will be rejected downstream): {known_names}.
 {avoid_clause}
+Prefer a mechanism buildable from AT MOST 2 state buffers and shallow nesting (roughly 3-4 primitive ops deep per
+  field) over a more elaborate one -- your hypothesis gets transcribed by hand into a strict nested-JSON tree
+  afterward, by a process that has no way to ask you clarifying questions, so a simpler idea that gets built
+  EXACTLY right is more useful than an ambitious one that only gets built approximately (or not at all). If your
+  idea genuinely needs more than that, say so explicitly, but the default should be the simplest formulation that
+  still tests your core idea.
 Respond in EXACTLY this labeled format (plain text, no JSON, no markdown code fences):
 
 NAME: <a short, specific name for this mechanism, 2-5 words>
