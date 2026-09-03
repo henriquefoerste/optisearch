@@ -1,23 +1,22 @@
 """Runs N raw Theorist->Designer->Engineer->Reviewer cycles and dumps JSON
-records for the tuning agent's own (separate) critical analysis. Not part of
-the production package -- a throwaway driver script for this tuning session."""
+records for a tuning agent's own critical analysis. Not part of the
+production package -- a throwaway driver script kept for reproducibility;
+run from the repo root (`python experiments/run_tuning_cycle.py`)."""
 import json
 import sys
 import time
 
-sys.path.insert(0, "/mnt/data/optisearch/.claude/worktrees/agent-af5d422e08547804b")
-
-from optisearch.dsl.validate import validate_genome  # noqa: E402
-from optisearch.evolution.agents import (  # noqa: E402
+from optisearch.dsl.validate import validate_genome
+from optisearch.evolution.agents import (
+    _KNOWN_OPTIMIZER_NAMES,
     DesignerAgent,
     EngineerAgent,
     ReviewerAgent,
     TheoristAgent,
-    _KNOWN_OPTIMIZER_NAMES,
     _complexity,
 )
-from optisearch.evolution.llm_backend import backend_from_env  # noqa: E402
-from optisearch.fitness.tasks import cifar_cnn_task  # noqa: E402
+from optisearch.evolution.llm_backend import backend_from_env
+from optisearch.fitness.tasks import cifar_cnn_task
 
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 5
 START_INDEX = int(sys.argv[2]) if len(sys.argv) > 2 else 0
@@ -43,7 +42,8 @@ for i in range(N):
     rec["theorist_s"] = time.time() - t0
     if hypothesis is None:
         rec["stage_reached"] = "theorist_failed"
-        log_f.write(json.dumps(rec) + "\n"); log_f.flush()
+        log_f.write(json.dumps(rec) + "\n")
+        log_f.flush()
         results.append({"cycle_index": idx, "stage_reached": "theorist_failed"})
         continue
     for line in hypothesis.splitlines():
@@ -56,8 +56,12 @@ for i in range(N):
     rec["designer_s"] = time.time() - t0
     if designed is None:
         rec["stage_reached"] = "designer_failed"
-        log_f.write(json.dumps(rec) + "\n"); log_f.flush()
-        results.append({"cycle_index": idx, "stage_reached": "designer_failed", "hypothesis_name": recent_names[-1] if recent_names else None})
+        log_f.write(json.dumps(rec) + "\n")
+        log_f.flush()
+        results.append({
+            "cycle_index": idx, "stage_reached": "designer_failed",
+            "hypothesis_name": recent_names[-1] if recent_names else None,
+        })
         continue
     genome, rationale = designed
     rec["designer_rationale"] = rationale
@@ -83,7 +87,8 @@ for i in range(N):
     rec["reviewer_reasoning"] = verdict.reasoning
     rec["stage_reached"] = "complete"
     rec["valid"] = bool(validate_genome(genome, max_depth=6, lr=0.001, dry_run_steps=10))
-    log_f.write(json.dumps(rec) + "\n"); log_f.flush()
+    log_f.write(json.dumps(rec) + "\n")
+    log_f.flush()
     summary = {
         "cycle_index": idx, "stage_reached": "complete", "accept": verdict.accept,
         "val_acc": eresult.metrics.val_acc, "diverged": eresult.metrics.diverged,
