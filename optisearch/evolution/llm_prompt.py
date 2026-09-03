@@ -300,6 +300,16 @@ Note `"eps_key": "eps"` above (a KEY NAME) paired with `"eps": 1e-08` inside "hy
   in the key-name slot) instead of naming a hyperparams entry. Every `*_key`/`key` field is ALWAYS one of the
   string names already declared in "hyperparams", never a literal number.
 
+DEPTH, counted on this same example: a leaf ("type" with no nested Node field, e.g. StateRef/Grad/Const) is depth 1;
+  each Node-typed field nested inside adds 1. `"v"`'s state_defs entry above is depth 3 (Lerp -> Square -> Grad).
+  `"scale_expr"` is also depth 3 (Rsqrt -> BiasCorrect -> StateRef). A real, observed failure mode is a tree that
+  quietly reaches depth 6-7 -- this happens FASTER than it looks, because composing two ordinary mechanisms nests
+  them: e.g. "bias-corrected EMA, clamped between a lower and upper schedule" is already Clamp(BiasCorrect(Lerp(...)),
+  lo, hi) = depth 4 BEFORE the lo/hi schedules themselves (each their own subtree) are counted. Count the depth of
+  EVERY tree you write (state_defs entries, direction_expr, scale_expr, each counted separately) before finalizing
+  your answer, not just at the end from memory -- prefer fewer, well-chosen mechanisms over stacking several ideas
+  into one path.
+
 ## Hard constraints (violating ANY of these makes the genome invalid/unusable)
 1. Every "key"/"*_key" field value must be a STRING that exists in "hyperparams" -- never a literal number
    (see the worked example's warning above).
