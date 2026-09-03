@@ -64,7 +64,9 @@ arguments from a dotted path by `cli.py`, same as every other operator):
 `OPTISEARCH_LLM_TEMPERATURE` (shared backend config, see
 `llm_backend.py::backend_from_env`), `OPTISEARCH_AGENT_PIPELINE_ATTEMPTS`
 (immigrant, default 10), `OPTISEARCH_AGENT_CROSSOVER_ATTEMPTS` (crossover,
-default 10), `OPTISEARCH_AGENT_DESIGNER_ATTEMPTS` (default 2),
+default 10), `OPTISEARCH_AGENT_DESIGNER_ATTEMPTS` (default 3 -- raised from 2 during
+tuning after observing many Designer failures succeed on a bare retry, see
+experiments/AGENT_IMMIGRANT_TUNING_REPORT.md),
 `OPTISEARCH_AGENT_REVIEWER_ATTEMPTS` (default 2),
 `OPTISEARCH_AGENT_SMOKE_EPOCHS` (default 1), `OPTISEARCH_AGENT_SMOKE_LR`
 (default 0.01 -- deliberately independent of the search's own `lr`, since
@@ -453,7 +455,7 @@ def _attach_pipeline_metadata(
 
 _DEFAULT_PIPELINE_ATTEMPTS = 10
 _DEFAULT_CROSSOVER_ATTEMPTS = 10
-_DEFAULT_DESIGNER_ATTEMPTS = 2
+_DEFAULT_DESIGNER_ATTEMPTS = 3
 _DEFAULT_REVIEWER_ATTEMPTS = 2
 _DEFAULT_SMOKE_EPOCHS = 1
 _DEFAULT_SMOKE_LR = 0.01

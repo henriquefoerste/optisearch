@@ -371,7 +371,10 @@ An optimizer here is: zero or more STATE buffers (each an expression re-computed
   per-parameter-MATRIX representation this tree-based, per-element DSL does not have.
 - Reductions across DIFFERENT parameters/tensors (a global gradient norm over the whole model, cross-layer statistics).
 - Per-step PHASE-SWITCHING logic shared across the whole optimizer, or state that alternates behavior by step parity.
-- Loss-value or closure dependence (the update may only depend on gradients/state/the parameter itself, not the loss)."""
+- Loss-value or closure dependence (the update may only depend on gradients/state/the parameter itself, not the loss).
+- Exponential/logarithmic/trigonometric functions of a tensor -- there is no Exp/Log/Sin node. If a mechanism needs
+  exponential DECAY over training, build it from what exists instead: a Lerp-based EMA already decays
+  geometrically, or beta**step-shaped terms (BiasCorrect/DebiasWeight) already are an exponential of step count."""
 
 _THEORIST_FOCUS_HINTS = (
     "Focus on VARIANCE REDUCTION or robustness to noisy/heavy-tailed gradients -- what would make an update less "
@@ -399,6 +402,12 @@ Propose exactly ONE hypothesis for a new optimizer mechanism. {focus_hint}
 Do not simply redescribe one of these already-known optimizers in this project's library under a new name (a
   hypothesis that IS one of these, even with a cosmetic twist, will be rejected downstream): {known_names}.
 {avoid_clause}
+Prefer a mechanism buildable from AT MOST 2 state buffers and shallow nesting (roughly 3-4 primitive ops deep per
+  field) over a more elaborate one -- your hypothesis gets transcribed by hand into a strict nested-JSON tree
+  afterward, by a process that has no way to ask you clarifying questions, so a simpler idea that gets built
+  EXACTLY right is more useful than an ambitious one that only gets built approximately (or not at all). If your
+  idea genuinely needs more than that, say so explicitly, but the default should be the simplest formulation that
+  still tests your core idea.
 Respond in EXACTLY this labeled format (plain text, no JSON, no markdown code fences):
 
 NAME: <a short, specific name for this mechanism, 2-5 words>
