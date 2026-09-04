@@ -170,6 +170,39 @@ def test_reviewer_prompt_embeds_genome_json_and_criteria():
     assert '"verdict"' in prompt
 
 
+def test_reviewer_prompt_precomputes_baseline_comparison_above():
+    # A live-Ollama re-measurement found the model sometimes asserts an above-baseline val_acc is "below" the
+    # baseline (a plain arithmetic mistake, not a missing-data fabrication) -- the comparison is now computed in
+    # Python and stated explicitly so the model never has to do this arithmetic itself.
+    metrics = SeedMetrics(
+        seed=0, val_acc=0.1094, val_loss=2.3, epoch_to_target_loss=None, wall_time_to_target_s=None, wall_time_s=1.0,
+        diverged=False, timed_out=False, total_steps=4, steps_per_second=4.0, grad_norm_mean=1.0,
+        grad_norm_final=1.0, update_norm_mean=1.0, update_norm_final=1.0,
+    ).to_dict()
+    prompt = build_reviewer_prompt(
+        hypothesis=_VALID_HYPOTHESIS, genome_json=json.dumps(_VALID_DESIGN), node_count=5, tree_depth=3,
+        known_names=("adam",), engineer_report="n/a", task_name="synthetic", epochs=1, lr=0.01,
+        metrics=metrics, baseline_acc=0.1,
+    )
+    assert "val_acc is ABOVE the random-guess baseline" in prompt
+    assert "0.1094 > 0.1" in prompt
+
+
+def test_reviewer_prompt_precomputes_baseline_comparison_below():
+    metrics = SeedMetrics(
+        seed=0, val_acc=0.05, val_loss=2.3, epoch_to_target_loss=None, wall_time_to_target_s=None, wall_time_s=1.0,
+        diverged=False, timed_out=False, total_steps=4, steps_per_second=4.0, grad_norm_mean=1.0,
+        grad_norm_final=1.0, update_norm_mean=1.0, update_norm_final=1.0,
+    ).to_dict()
+    prompt = build_reviewer_prompt(
+        hypothesis=_VALID_HYPOTHESIS, genome_json=json.dumps(_VALID_DESIGN), node_count=5, tree_depth=3,
+        known_names=("adam",), engineer_report="n/a", task_name="synthetic", epochs=1, lr=0.01,
+        metrics=metrics, baseline_acc=0.1,
+    )
+    assert "val_acc is BELOW the random-guess baseline" in prompt
+    assert "0.05 < 0.1" in prompt
+
+
 # --- TheoristAgent ------------------------------------------------------
 
 

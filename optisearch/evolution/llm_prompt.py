@@ -819,6 +819,8 @@ total_steps_completed: {total_steps}
 val_loss: {val_loss}
 val_acc: {val_acc}
 random-guess baseline accuracy for this task: {baseline_acc}
+val_acc vs. baseline (computed for you -- do not recompute or contradict this):
+  {val_acc} {baseline_cmp} {baseline_acc}, i.e. val_acc is {above_baseline_word} the random-guess baseline
 
 ## Your task
 Apply the screening criteria above. Respond in exactly this format:
@@ -843,8 +845,21 @@ def build_reviewer_prompt(
     """Prompt for `agents.py::ReviewerAgent`. Gets BOTH the Engineer's prose report and the raw `metrics` dict
     (`SeedMetrics.to_dict()`-shaped) directly, told explicitly to trust the latter over the former if they conflict
     -- the same "don't just trust the LLM's own summary" caution `llm_prompt.py`'s module docstring documents for
-    every other stage of this pipeline applies here too, one more link down the chain."""
+    every other stage of this pipeline applies here too, one more link down the chain.
+
+    The val_acc-vs-baseline comparison is computed HERE, in Python, rather than left for the model to do inline --
+    a live-Ollama re-measurement of the Reviewer's anti-fabrication correction (see
+    `experiments/AGENT_IMMIGRANT_TUNING_REPORT.md`'s Round 3 section) found that fix stopped the specific
+    "decreasing trend" hallucination it targeted, but a different, real problem surfaced in the same batch: in 3 of
+    7 tied-val_acc cases the model asserted a val_acc that was numerically ABOVE the baseline (e.g. 0.1094 vs 0.1)
+    was "below" it -- a plain arithmetic mistake, not a missing-data fabrication, so no amount of "don't invent
+    trends" wording could have prevented it. Comparisons this simple and this load-bearing for the accept/reject
+    decision shouldn't be left to the model's own arithmetic when Python can just state the answer."""
     names = ", ".join(known_names) if known_names else "(none listed)"
+    baseline_cmp = ">" if metrics["val_acc"] > baseline_acc else ("<" if metrics["val_acc"] < baseline_acc else "==")
+    above_baseline_word = "ABOVE" if metrics["val_acc"] > baseline_acc else (
+        "BELOW" if metrics["val_acc"] < baseline_acc else "EQUAL TO"
+    )
     return "\n\n".join(
         [
             _REVIEWER_PREAMBLE,
@@ -860,6 +875,8 @@ def build_reviewer_prompt(
                 epochs=epochs,
                 lr=lr,
                 baseline_acc=baseline_acc,
+                baseline_cmp=baseline_cmp,
+                above_baseline_word=above_baseline_word,
                 **metrics,
             ),
         ]
