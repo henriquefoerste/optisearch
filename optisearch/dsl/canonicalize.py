@@ -3,18 +3,25 @@
 `OptimizerGenome.fingerprint()` (see `genome.py`) treats two genomes as
 different whenever their tree JSON or hyperparameter values differ at all --
 correct for the eval cache (anything different must be retrained), but blind
-to a specific failure mode this project has actually hit: a `Lerp` mixing
-node whose `beta_key` hyperparameter sits exactly at an interpolation
-boundary (0 or 1) doesn't blend two mechanisms, it collapses to ONE of its
-operands outright (`Lerp.eval` is literally `beta*a + (1-beta)*b`, so this is
-an exact identity for every possible input, not an approximation). A tree
-that LOOKS like a novel combination of mechanisms can therefore be, at those
-boundary values, numerically indistinguishable from something already in the
-library -- confirmed directly against this project's own `qhadam()` seed
-(`library/known_optimizers.py`), whose own docstring says "nu1=nu2=1.0
-recovers plain Adam".
+to specific failure modes this project has actually hit, where a tree that
+LOOKS like a novel combination of mechanisms is, under some hyperparameter
+assignment, an exact identity for a simpler expression -- not an
+approximation, so numerically indistinguishable from something already in
+the library:
 
-`canonical_fingerprint()` simplifies away exactly that one failure mode (and
+- a `Lerp` mixing node whose `beta_key` hyperparameter sits exactly at an
+  interpolation boundary (0 or 1) doesn't blend two mechanisms, it collapses
+  to ONE of its operands outright (`Lerp.eval` is literally
+  `beta*a + (1-beta)*b`) -- confirmed directly against this project's own
+  `qhadam()` seed (`library/known_optimizers.py`), whose own docstring says
+  "nu1=nu2=1.0 recovers plain Adam".
+- a `Clamp(x, lo, hi)` whose `lo`/`hi` are both bare `Const` nodes naming the
+  SAME hyperparameter key forces `x.clamp(min=v, max=v)` to that constant
+  `v` regardless of `x` -- an apparently input-dependent "clip" mechanism
+  that is actually a fixed constant -- confirmed against a real
+  tuning-cycle immigrant that did exactly this.
+
+`canonical_fingerprint()` simplifies away exactly those failure modes (and
 nothing else -- see `simplify()`'s docstring for why other primitives like
 `Pow` are deliberately NOT included) before fingerprinting, so
 `evolution/loop.py` can recognize an immigrant/crossover child as a
@@ -36,7 +43,7 @@ import dataclasses
 import json
 
 from optisearch.dsl.genome import OptimizerGenome
-from optisearch.dsl.nodes import Lerp, Node, iter_nodes
+from optisearch.dsl.nodes import Clamp, Const, Lerp, Node, iter_nodes
 
 _BOUNDARY_EPS = 1e-9
 
@@ -48,12 +55,21 @@ def simplify(node: Node, hyperparams: dict[str, float], eps: float = _BOUNDARY_E
     simplifiable in turn (e.g. `BiasCorrect(k, Lerp(1.0, a, b))` first
     reduces its `Lerp` child to `a`, giving `BiasCorrect(k, a)`).
 
-    Deliberately narrow: `Lerp` is the only primitive with a hyperparameter
-    value that is an EXACT identity for every possible tensor input. `Pow`'s
-    `exponent_key==1` looks similar but isn't -- `Pow.eval` clamps its base
-    to >=0 before exponentiating, so `Pow(1, x)` still zeroes out negative
-    `x`, not a true no-op. No other primitive here takes a hyperparameter
-    that can make it behave as pure passthrough.
+    Also collapses `Clamp(x, lo, hi)` to `lo` (equivalently `hi`) whenever
+    `lo` and `hi` are both bare `Const` nodes naming the SAME hyperparameter
+    key -- `Clamp.eval` is `x.clamp(min=lo_val, max=hi_val)`, so `lo_val ==
+    hi_val` forces the output to that constant for every possible `x`, again
+    an exact identity rather than an approximation (confirmed against a real
+    tuning-cycle immigrant that used `Clamp(Abs(Grad()), Const("threshold"),
+    Const("threshold"))` as its scale expression -- a "clip" mechanism that
+    was actually a fixed constant regardless of the gradient).
+
+    Deliberately narrow otherwise: `Lerp` and this `Clamp` case are the only
+    primitives with an input configuration that is an EXACT identity for
+    every possible tensor input. `Pow`'s `exponent_key==1` looks similar but
+    isn't -- `Pow.eval` clamps its base to >=0 before exponentiating, so
+    `Pow(1, x)` still zeroes out negative `x`, not a true no-op. No other
+    primitive here can be forced into pure passthrough this way.
     """
     kwargs = {}
     for f in dataclasses.fields(node):
@@ -67,6 +83,10 @@ def simplify(node: Node, hyperparams: dict[str, float], eps: float = _BOUNDARY_E
                 return simplified.a
             if abs(beta) < eps:
                 return simplified.b
+    if isinstance(simplified, Clamp):
+        lo, hi = simplified.lo, simplified.hi
+        if isinstance(lo, Const) and isinstance(hi, Const) and lo.key == hi.key:
+            return lo
     return simplified
 
 

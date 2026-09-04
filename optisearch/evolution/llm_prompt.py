@@ -619,6 +619,17 @@ You MUST also set hyperparams["lr"] to this genome's OWN base learning rate (see
   one that is Rsqrt-normalized every step, so it wants a correspondingly smaller lr to compensate). Do not copy a
   generic default like 0.001 without reasoning about THIS genome's own update magnitude.
 
+Before you finalize the genome, cross-check it against itself -- this is where most rejected genomes actually go
+  wrong, not the JSON syntax: (1) list every `StateRef(name)` you wrote anywhere in `direction_expr`/`scale_expr`/
+  `state_defs`, and confirm each `name` is also a KEY in `state_defs` -- a buffer you read but never defined is
+  invalid, full stop (e.g. writing `{{"type": "StateRef", "name": "grad_max"}}` in `scale_expr` while `state_defs`
+  is `{{}}` or simply doesn't have a `"grad_max"` entry). (2) List every `"key"`/`"*_key"` value you wrote anywhere,
+  and confirm each one is also a KEY in `hyperparams` -- this applies to ORDINARY symbolic names too, not just the
+  literal-number mistake above (e.g. writing `{{"type": "BiasCorrect", "beta_key": "decay_sign_beta", ...}}` while
+  `hyperparams` never defines a `"decay_sign_beta"` entry is exactly as invalid as a missing state_defs entry).
+  Every name you invent for a state buffer or a hyperparameter must appear TWICE in your output: once where you use
+  it, once where you declare it.
+
 Your response is constrained to a JSON object shaped exactly `{{"rationale": <string>, "genome": <the genome
   object>}}` -- you cannot produce anything else, so there is no fence or surrounding prose to format. Put a short
   paragraph (3-5 sentences) in "rationale" mapping each hypothesis field to the specific DSL node(s)/flag(s) you
@@ -746,7 +757,19 @@ You are the Reviewer, the final gate in a four-agent research pipeline (Theorist
   absence of failure.
 
 If the Engineer's report and the raw "Observed metrics" below ever disagree, trust the raw metrics -- the report is
-  a summary, the metrics are ground truth."""
+  a summary, the metrics are ground truth.
+
+CRITICAL: the "Observed metrics" you're given are single-point aggregates (a mean and a final value each for
+  gradient/update norms, one val_acc, one val_loss) from ONE short smoke-test run -- NOT a per-step time series.
+  You have no data showing how any quantity changed OVER THE COURSE of training. Do not claim a "trend"
+  ("decreasing," "increasing," "stabilizing," "becoming more aggressive/conservative over time," or similar) for
+  any metric -- that claim is never supported by what you were actually given, no matter how plausible it sounds,
+  and asserting one anyway is exactly the kind of confident-but-fabricated reasoning this screening step exists to
+  prevent, not commit itself. If you want to say training "looked stable," ground that in the actual diverged/
+  timed_out flags and the finite loss/norm VALUES you have -- not an invented trajectory. Likewise, when comparing
+  a candidate to a known optimizer by name, name one whose actual mechanism (not just vibe) matches what THIS
+  genome's direction_expr/scale_expr actually compute -- e.g. do not call a plain `Grad()`-direction genome
+  "signsgd-like" when it never uses a `Sign()` node anywhere; check the JSON, not the genome's self-chosen name."""
 
 _REVIEWER_CRITERIA = """\
 ## Screening criteria

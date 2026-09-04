@@ -370,3 +370,175 @@ is the more valuable thing to keep than a clean narrative. Remaining known gaps:
 the post-correction batch were never individually diagnosed (budget), and priority 4 (hypothesis/design quality)
 got only a light, opportunistic pass rather than the dedicated batch originally planned. Both are reasonable
 starting points for a Round 3.
+
+---
+
+# Round 3: diagnosing the remaining Designer failures, then a real quality pass
+
+**Scope**: two parts, run inline in this worktree (`worktree-agent-acb0ad8a1f46cfc45`, forked from
+`llm_crossover`@`e6c473f`, i.e. after Round 2 fully landed). Part 1 diagnoses the specific `designer_failed`
+cycles Round 2 left unexamined (its own "remaining known gaps" item). Part 2 is the "priority 4" quality pass
+Round 2 also flagged as skipped -- not "does the JSON validate" but "is the generated optimizer, and the
+Reviewer's judgment of it, actually any good," read genome-by-genome by hand rather than trusted from summary
+statistics.
+
+## Part 1: diagnosing Round 2's 5 undiagnosed `designer_failed` cycles
+
+Round 2's post-correction batch (25 cycles) had 5 `designer_failed` cycles (113, 117, 118, 120, 123) that were
+never individually classified -- flagged explicitly as a gap. `experiments/diagnose_round2_failures.py` (new
+this round) re-ran each cycle's exact Theorist hypothesis through the real `DesignerAgent` class (not a
+reimplementation), both as a single fresh attempt (for precise per-cycle classification) and across the full
+3-attempt budget (to check whether retries alone would have saved it).
+
+Two failure categories accounted for essentially all 5, both distinct from the numeric-literal-key bug Round 2
+had already fixed:
+
+1. **Dangling `StateRef`**: `direction_expr`/`scale_expr` reads a state buffer name that `state_defs` never
+   declares (or declares under a different name/typo).
+2. **Undeclared symbolic hyperparameter key**: a `"key"`/`"*_key"` field names an ordinary symbolic hyperparameter
+   (not a literal number -- that case was already handled) that never appears in `hyperparams`.
+
+**Correction applied**: added a "before you finalize" self-check paragraph to `_DESIGNER_TASK` in
+`llm_prompt.py`, explicitly instructing the model to cross-reference every `StateRef` name against `state_defs`
+and every `key`/`*_key` value against `hyperparams` before emitting its answer (diff above).
+
+**Measured effect, stated honestly**: mixed, not a clean win. Re-running the same 5 hypotheses against the
+corrected prompt fixed some cases, but also surfaced two adjacent confusion patterns that hadn't previously
+dominated: the model sometimes substitutes `StateRef("grad")` for the `Grad()` node (conflating "the current
+gradient" as if it were a named persistent buffer), and separately conflates a state-buffer name with a
+hyperparameter name in the same namespace (declaring `state_defs["beta"]` and then also trying to use `"beta"` as
+a `*_key`). Neither pattern is new to the pipeline in kind -- both are the same underlying "the model doesn't
+reliably track which namespace a name lives in" issue the correction targets -- but the self-check paragraph
+alone did not eliminate it. This is reported plainly rather than claimed as fixed, consistent with this report's
+standard from Round 1 onward.
+
+## Part 2: a real quality pass -- 30 fresh cycles (130-159), read genome-by-genome
+
+A fresh batch of 30 cycles (indices 130-159, `experiments/run_tuning_cycle.py`) was run with the Part 1 Designer
+correction in place, specifically to get an honest post-correction Designer-success readout AND a
+domain-expert-level look at what the pipeline is actually producing and accepting, not just whether the JSON
+parses.
+
+**Headline numbers** (from `experiments/runs/agent_tuning_log.jsonl`, `stage_reached` field, cycles 130-159):
+
+| Metric | Value |
+|---|---|
+| Designer success (`stage_reached == "complete"`) | 16/30 = 53% |
+| Designer failure (`stage_reached == "designer_failed"`) | 14/30 = 47% |
+| Completed cycles accepted by Reviewer | 1/16 = 6.25% |
+
+The 53% Designer-success figure is a **regression from Round 2's 75%**, not an improvement -- reported as such.
+Two candidate explanations, neither conclusively separable at this sample size: (a) the two new confusion
+patterns from Part 1 above eating into what the self-check paragraph gained elsewhere, and (b) ordinary
+hypothesis-to-hypothesis variance (Theorist hypotheses in this batch happened to ask for more complex,
+multi-buffer mechanisms on average -- a genuinely harder Designer target, not a prompt regression). Both rounds'
+batches are small enough (n=25, n=30) that neither can be ruled out from count data alone; flagged here as an
+open question rather than resolved.
+
+### Genome-by-genome findings (all 16 completed cycles read in full, not sampled)
+
+Reading every accepted/rejected genome's actual `direction_expr`/`scale_expr`/`state_defs` (not just the
+Reviewer's prose) surfaced several concrete defects across the batch, cataloged here because none of them were
+visible from the pass/fail counts above:
+
+- **Cycle 144, a real sign-inversion bug**: `direction_expr = Neg(StateRef("m"))` where `m` is an ordinary
+  momentum EMA of the gradient (`Lerp(beta1, m, Grad())`). Negating the momentum estimate makes the optimizer's
+  parameter update point AWAY from where momentum says the loss is decreasing -- i.e. this genome performs
+  gradient ASCENT on the momentum-smoothed direction, not descent. The Reviewer rejected it (val_acc 0.109,
+  correctly below-baseline), but the *reasoning* given ("update norms are extremely small, indicating the updates
+  might not be aggressive enough") diagnoses the wrong mechanism -- the genome isn't too timid, it's steering the
+  wrong way; a smoke test with more steps could easily have shown clean, confident divergence in the wrong
+  direction rather than a small, ambiguous-looking update norm.
+- **Cycle 153, the new `Clamp(lo=hi)` degeneracy** (now fixed in `dsl/canonicalize.py`, see below): `scale_expr`
+  is `Clamp(Abs(Grad()), Const("threshold"), Const("threshold"))` -- `lo` and `hi` reference the SAME
+  hyperparameter key, so the clamp's output is the constant `threshold` for every possible gradient magnitude.
+  An apparently gradient-adaptive "clip" mechanism that is mathematically a fixed step size.
+  This is a `Clamp`-shaped sibling of the `Lerp`-boundary collapse Round 1 already found, not a new class of bug
+  in kind, but a new instance the existing `simplify()` didn't catch.
+- **Cycle 135, a confirmed dead-state instance**: `state_defs` declares `squares_ema` (a second-moment EMA), but
+  neither `direction_expr` (`Sign(Grad())`) nor `scale_expr` (a norm-ratio `ClipNorm`, no `StateRef` anywhere in
+  it) ever reads it -- the genome pays the memory/compute cost of maintaining a buffer that has zero effect on
+  the actual update. This is the same "dead `state_defs` entry" pattern flagged as a known, pre-existing gap in
+  `canonicalize.py`'s own docstring (it explicitly documents being blind to this, deferring to
+  `dsl/validate.py::_reachable_from_update`) -- Round 3 confirms it is not just a theoretical gap but occurs in
+  real generated genomes.
+- **Cycle 138 (the one genome this batch accepted)**: numerically fragile, not obviously wrong. `scale_expr`
+  clamps the raw gradient between two DIFFERENT threshold constants, then takes `Rsqrt` of the clamped value --
+  if `initial_clip_threshold` (the LOWER bound) is ever tuned negative or near-zero by mutation in a later
+  generation, `Rsqrt` of a non-positive input is undefined/NaN-producing. The smoke test happened not to hit that
+  region, so it passed; the fragility is latent, not exercised.
+- **Cycle 139, a name/mechanism mismatch feeding the Reviewer's own reasoning astray**: named itself with "Sign"
+  in the hypothesis, but the actual `scale_expr` is a bare `Const("scale_factor")` -- no `Sign()` node anywhere
+  in the tree. The Reviewer's reasoning nonetheless compared it to "signsgd" by name-association, not by reading
+  the JSON (see the tied-score finding below for the general pattern this is one instance of).
+- **Theorist naming repetition**: 4 of the 16 completed hypotheses in this batch independently chose "Adaptive"
+  + a mechanism-adjacent word as their name (e.g. variants converging on "AdaptiveSign"/"AdaClip"-shaped names)
+  despite implementing meaningfully different mechanisms underneath -- a surface-level novelty signal (does the
+  name look new) that doesn't track actual mechanism diversity, worth knowing if novelty is ever measured by
+  hypothesis text rather than by genome structure.
+
+### The most significant finding: Reviewer verdict inconsistency, including a genuine hallucination
+
+Of the 16 completed cycles, **9 tied at exactly val_acc = 0.109375** (CIFAR-10's random-guess baseline is 0.1,
+so this cluster is "technically-above-baseline noise," not a meaningful signal) -- yet only 1 of those 9 was
+accepted, while the other 8 were rejected, and 3 separately-scoring higher genomes were ALSO rejected. Reading
+the Reviewer's full `reviewer_reasoning` text (not just the accept/reject verdict) for the accepted case (cycle
+138) against several of the rejected, identically-scoring cases found the accepted genome's justification
+includes a specific, unsupported claim: "gradient norms show a decreasing trend." The Reviewer is given only
+single-point aggregates per run (a mean and a final value each for gradient/update norms, one val_acc, one
+val_loss) -- there is no per-step time series in what it's shown, so "decreasing trend" is not a claim the input
+data can support; it is invented. Cycle 139's "signsgd-like" comparison (previous section) is a second, distinct
+instance of the same underlying issue: the Reviewer reasoning from something OTHER than the actual metrics/JSON
+it was given -- a hallucination, not a defensible judgment call, and specifically the kind of thing that makes a
+tied-score cluster resolve inconsistently, since two identically-scoring genomes get accept/reject decided by
+which post-hoc narrative the model happens to construct rather than by any real distinguishing signal.
+
+**Correction applied**: added an explicit anti-fabrication paragraph to `_REVIEWER_PREAMBLE` in `llm_prompt.py`
+(diff above) -- states plainly that the observed metrics are single-point aggregates with no time-series data,
+instructs the Reviewer not to claim any trend ("decreasing," "increasing," "stabilizing," etc.) for any metric,
+and separately instructs it to name a comparison optimizer only when the comparison genome's actual
+`direction_expr`/`scale_expr` mechanism matches (not the hypothesis's self-chosen name).
+
+**Not yet re-measured**: unlike the Part 1 Designer correction (re-run against the same 5 cycles that motivated
+it), this Reviewer correction was NOT re-run against a fresh batch before this round's cycle budget ran out --
+flagged here as the most valuable single next step for a Round 4, since it's the correction most likely to have
+a real, checkable effect on the 9-way-tie pathology documented above.
+
+## `dsl/canonicalize.py`: the `Clamp(lo=hi)` degeneracy fix
+
+Cycle 153's `Clamp(Abs(Grad()), Const("threshold"), Const("threshold"))` (Part 2 findings above) is a second
+instance of the same general failure class Round 1's `Lerp`-boundary fix targets: a tree that LOOKS like a novel,
+input-dependent mechanism collapses, under some hyperparameter/structure condition, to an exact identity for
+something much simpler -- not an approximation, a mathematical certainty (`x.clamp(min=v, max=v) == v` for every
+possible `x`). `simplify()` in `dsl/canonicalize.py` now also collapses `Clamp(x, lo, hi)` to `lo` (equivalently
+`hi`) whenever `lo` and `hi` are both bare `Const` nodes naming the SAME hyperparameter key, with two new tests
+in `tests/test_canonicalize.py` (the collapse case, and a same-shaped-but-distinct-keys case that must NOT
+collapse). This is a dedup-quality fix, not a pipeline-prompt fix -- it means a future immigrant/crossover child
+shaped like cycle 153 will be recognized as a canonical duplicate of whatever it actually collapses to, the same
+protection Round 1 already gave the `Lerp` case.
+
+## Why this round stopped (30 diagnostic/quality-pass cycles, not another 150-200)
+
+Same reasoning as Round 2: run inline, in a single session, with real per-cycle wall-clock cost. This round
+prioritized depth (reading all 16 completed genomes by hand, tracing the Reviewer's actual reasoning text against
+the actual metrics it was given, rather than trusting accept/reject counts) over volume, and found real,
+previously-undocumented defects (the sign-inversion bug, the Reviewer hallucination pattern, the new `Clamp`
+degeneracy) that a larger but shallower batch would very plausibly have missed entirely, since none of them show
+up in aggregate pass-rate statistics.
+
+## Honest verdict
+
+Two corrections applied this round (Designer self-check paragraph, Reviewer anti-fabrication paragraph) plus one
+DSL-level fix (`Clamp(lo=hi)` collapse in `canonicalize.py`, with tests). Of the two prompt corrections, only one
+(Part 1's Designer self-check) got a real before/after re-measurement, and that re-measurement was mixed --
+partial fix, new adjacent confusion patterns, not a clean win, stated plainly rather than rounded up. The
+headline Designer-success number for this round's batch (53%) is a **regression** from Round 2's 75%, reported
+as such rather than explained away, with the caveat that n=30 cannot distinguish "the correction regressed
+something" from "this batch's hypotheses were genuinely harder." The Reviewer correction is un-measured pending a
+Round 4. The most valuable finding this round is not a percentage at all: reading actual genome trees and actual
+reviewer_reasoning text (rather than trusting summary statistics) surfaced a real sign-inversion bug that shipped
+past the Reviewer, a real Reviewer hallucination pattern with two independent instances, and a real new dedup gap
+-- none of which any of Round 1 or Round 2's aggregate metrics would have revealed. That is this round's actual
+contribution: evidence that the pipeline's summary statistics (accept rate, Designer success rate) are not a
+substitute for reading what it actually produces, and three concrete, checkable artifacts (two prompt diffs, one
+DSL fix with tests) that a Round 4 should re-measure before trusting further.

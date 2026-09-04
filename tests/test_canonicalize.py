@@ -1,8 +1,8 @@
-"""Tests for `dsl/canonicalize.py`'s degenerate-`Lerp` collapse and the
-canonical fingerprint it feeds into `EvolutionLoop`'s dedup archive."""
+"""Tests for `dsl/canonicalize.py`'s degenerate-`Lerp`/`Clamp` collapses and
+the canonical fingerprint they feed into `EvolutionLoop`'s dedup archive."""
 
 from optisearch.dsl.canonicalize import canonical_fingerprint, simplify
-from optisearch.dsl.nodes import BiasCorrect, Grad, Lerp, Square, StateRef
+from optisearch.dsl.nodes import Abs, BiasCorrect, Clamp, Const, Grad, Lerp, Square, StateRef
 from optisearch.library import known_optimizers as lib
 
 
@@ -30,6 +30,21 @@ def test_simplify_collapses_nested_lerp_and_exposes_parent():
     tree = BiasCorrect("beta1", Lerp("nu", StateRef("m"), Square(Grad())))
     simplified = simplify(tree, {"nu": 1.0})
     assert simplified == BiasCorrect("beta1", StateRef("m"))
+
+
+def test_simplify_collapses_clamp_to_const_when_lo_and_hi_share_key():
+    # Real tuning-cycle immigrant (cycle 153): Clamp(Abs(Grad()), threshold,
+    # threshold) -- lo==hi by construction (same key), so the output is
+    # ALWAYS that constant, regardless of the gradient magnitude.
+    tree = Clamp(Abs(Grad()), Const("threshold"), Const("threshold"))
+    simplified = simplify(tree, {"threshold": 0.5})
+    assert simplified == Const("threshold")
+
+
+def test_simplify_leaves_clamp_with_distinct_lo_hi_keys_untouched():
+    tree = Clamp(Grad(), Const("lo"), Const("hi"))
+    simplified = simplify(tree, {"lo": -1.0, "hi": 1.0})
+    assert simplified == tree
 
 
 def test_canonical_fingerprint_matches_qhadam_degenerate_case_to_adamw():
