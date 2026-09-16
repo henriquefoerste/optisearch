@@ -1,0 +1,79 @@
+# Island-model CIFAR-100/ResNet-20 search for the A100 server, driven by
+# scripts/run_islands.py (NOT `python -m optisearch.cli` directly -- the
+# script overrides population_size/generations/checkpoint_path/task_tier
+# per island, so those fields below are just sane fallbacks/documentation).
+#
+# Same task/smoke parameters as tier2_cifar100_multiagent_v2.yaml (the
+# interrupted single-population Route B run) for apples-to-apples
+# comparability. Uses the FULLY FIXED four-agent operators (structured
+# output, semantic auto-repair, Reviewer gradient-dependence gate,
+# Reviewer anti-fabrication + precomputed baseline-comparison fixes) for
+# both crossover and immigrant generation -- see
+# experiments/AGENT_IMMIGRANT_TUNING_REPORT.md for the Round 1-3 history.
+#
+# Run with (see the accompanying deploy notes for the full sequence):
+#   python scripts/run_islands.py --config experiments/configs/tier2_cifar100_islands_a100.yaml \
+#       --num-islands 2 --island-seeds all --island-seeds "" \
+#       --island-generations 50 --merge-generations 1 \
+#       --tag tier2_cifar100_islands_a100_5seed --out-dir experiments/runs
+#
+# `evolution.seeds` widened from [0] to 5 values and `fitness_weights.
+# variance_penalty` turned on (2026-09-10): a candidate's fitness is now the
+# MEAN val_acc across all 5 seeds minus variance_penalty * pstdev(val_acc
+# across those seeds) -- selects for optimizers that are actually seed-robust,
+# not just seed-average-good. Only meaningful now that evaluator.py's
+# determinism fix (cudnn.deterministic/use_deterministic_algorithms/
+# CUBLAS_WORKSPACE_CONFIG) is in -- before that fix, "5 different seeds" and
+# "the same seed evaluated twice" produced comparably-sized swings (observed
+# live: 0.079 vs 0.114 for a byte-identical genome+seed), so seeds=[0] vs
+# seeds=[0,1,2,3,4] wasn't measuring what it was supposed to.
+#
+# `--tag` changed to `_5seed` (a FRESH telemetry/checkpoint path) -- do not
+# reuse the old `tier2_cifar100_islands_a100` tag/checkpoint. Its
+# in-progress population (island 0 partway through generation ~40) was
+# selected under the single-seed, non-deterministic-evaluator fitness
+# function; resuming it would silently mix two different fitness
+# definitions in one run.
+
+task:
+  type: cifar100_resnet
+  kwargs:
+    data_dir: ./data
+    subset_size: 8000
+    val_size: 1000
+    batch_size: 128
+    resnet_n: 3 # depth = 6n+2 -> ResNet-20, see _CifarResNet
+    seed: 0
+
+evolution:
+  population_size: 20
+  generations: 50 # run_islands.py overrides this via --island-generations
+  lr: 0.001
+  seeds: [0, 1, 2, 3, 4]
+  epochs: 3
+  max_wall_time_s: 300.0
+  device: cuda
+  tournament_k: 3
+  elite_count: 4 # 20%
+  immigrant_count: 8 # 40%
+  crossover_prob: 1.0 # remaining 8 slots (40%) -- always crossover
+  num_workers: 1 # sequential -- same GPU also serves Ollama between generations
+  max_operator_attempts: 5
+  max_genome_depth: 6
+  dry_run_steps: 100
+  task_tier: tier2_cifar100_islands_a100_5seed # run_islands.py appends _island{i}/_merged
+  rng_seed: 0
+  checkpoint_path: experiments/runs/tier2_cifar100_islands_a100_5seed.ckpt.json # overridden per-phase
+
+operators:
+  mutation: "optisearch.evolution.mutation:RandomMutation" # same-parent fallback under crossover_prob=1.0
+  crossover: "optisearch.evolution.agents:MultiAgentCrossoverOperator"
+  immigrant: "optisearch.evolution.agents:MultiAgentImmigrantGenerator"
+
+fitness_weights:
+  performance: 1.0
+  variance_penalty: 1.0 # penalize pstdev(val_acc across the 5 seeds) -- see header
+  diverged_penalty: 10.0
+
+telemetry:
+  path: experiments/runs/tier2_cifar100_islands_a100_5seed.jsonl # overridden per-phase

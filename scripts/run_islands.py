@@ -61,6 +61,7 @@ from optisearch.telemetry.recorder import Recorder
 
 _DEFAULT_MUTATION_PATH = "optisearch.evolution.mutation:RandomMutation"
 _DEFAULT_CROSSOVER_PATH = "optisearch.evolution.crossover:RandomCrossover"
+_DEFAULT_IMMIGRANT_PATH = "optisearch.evolution.immigrant:RandomImmigrantGenerator"
 
 # `ALL_FACTORIES`' own keys, plus the one seed `seed_genomes()` adds that
 # isn't a distinct ALL_FACTORIES entry (the nesterov variant of the same
@@ -210,6 +211,7 @@ def _run_phase(
     task_spec,
     mutation_op,
     crossover_op,
+    immigrant_op,
     evo_cfg: EvolutionConfig,
     telemetry_path: Path,
     seed_population: list[OptimizerGenome],
@@ -221,7 +223,9 @@ def _run_phase(
     transparently if a previous invocation already finished or partially
     finished it. Returns the final generation's population."""
     recorder = Recorder(telemetry_path)
-    loop = EvolutionLoop(task, mutation_op, crossover_op, recorder, evo_cfg, task_spec=task_spec)
+    loop = EvolutionLoop(
+        task, mutation_op, crossover_op, recorder, evo_cfg, task_spec=task_spec, immigrant_op=immigrant_op
+    )
 
     checkpoint_exists = Path(evo_cfg.checkpoint_path).exists()
     if not checkpoint_exists:
@@ -283,6 +287,7 @@ def _run_island_subprocess(
     cfg: dict,
     mutation_path: str,
     crossover_path: str,
+    immigrant_path: str,
     evo_cfg: EvolutionConfig,
     telemetry_path: str,
     seed_population_dicts: list[dict],
@@ -311,6 +316,7 @@ def _run_island_subprocess(
     task_spec = (cfg["task"]["type"], cfg["task"].get("kwargs", {}))
     mutation_op = _resolve_operator(mutation_path)
     crossover_op = _resolve_operator(crossover_path)
+    immigrant_op = _resolve_operator(immigrant_path)
     seed_population = [OptimizerGenome.from_dict(d) for d in seed_population_dicts]
 
     final_pop = _run_phase(
@@ -318,6 +324,7 @@ def _run_island_subprocess(
         task_spec=task_spec,
         mutation_op=mutation_op,
         crossover_op=crossover_op,
+        immigrant_op=immigrant_op,
         evo_cfg=evo_cfg,
         telemetry_path=Path(telemetry_path),
         seed_population=seed_population,
@@ -408,10 +415,12 @@ def main() -> None:
 
     mutation_path = cfg.get("operators", {}).get("mutation", _DEFAULT_MUTATION_PATH)
     crossover_path = cfg.get("operators", {}).get("crossover", _DEFAULT_CROSSOVER_PATH)
+    immigrant_path = cfg.get("operators", {}).get("immigrant", _DEFAULT_IMMIGRANT_PATH)
     task = _build_task(cfg)
     task_spec = (cfg["task"]["type"], cfg["task"].get("kwargs", {}))
     mutation_op = _resolve_operator(mutation_path)
     crossover_op = _resolve_operator(crossover_path)
+    immigrant_op = _resolve_operator(immigrant_path)
 
     weights = ObjectiveWeights(**cfg["fitness_weights"]) if "fitness_weights" in cfg else DEFAULT_WEIGHTS
 
@@ -527,6 +536,7 @@ def main() -> None:
                     cfg=cfg,
                     mutation_path=mutation_path,
                     crossover_path=crossover_path,
+                    immigrant_path=immigrant_path,
                     evo_cfg=job["evo_cfg"],
                     telemetry_path=str(job["telemetry_path"]),
                     seed_population_dicts=[g.to_dict() for g in job["seed_population"]],
@@ -553,6 +563,7 @@ def main() -> None:
                 task_spec=task_spec,
                 mutation_op=mutation_op,
                 crossover_op=crossover_op,
+                immigrant_op=immigrant_op,
                 evo_cfg=job["evo_cfg"],
                 telemetry_path=job["telemetry_path"],
                 seed_population=job["seed_population"],
@@ -583,12 +594,17 @@ def main() -> None:
         task_spec=task_spec,
         mutation_op=mutation_op,
         crossover_op=crossover_op,
+        immigrant_op=immigrant_op,
         evo_cfg=merge_cfg,
         telemetry_path=out_dir / f"{merge_tier}.jsonl",
         seed_population=merged_genomes,
         seed_operator_label="island_finalist",
         phase_label="merge",
-        raw_config_for_meta={**cfg, "_island_script_args": vars(args), "_merged_from": [f"{tag}_island{i}" for i in range(args.num_islands)]},
+        raw_config_for_meta={
+            **cfg,
+            "_island_script_args": vars(args),
+            "_merged_from": [f"{tag}_island{i}" for i in range(args.num_islands)],
+        },
     )
     del final_merge_pop
 

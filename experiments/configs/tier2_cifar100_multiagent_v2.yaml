@@ -1,0 +1,60 @@
+# Real CIFAR-100/ResNet-20 test with the FULLY FIXED four-agent pipeline
+# (structured output on Designer AND Crossover, semantic auto-repair,
+# Reviewer gradient-dependence gate, Reviewer anti-fabrication + precomputed
+# baseline-comparison fixes -- see experiments/AGENT_IMMIGRANT_TUNING_REPORT.md
+# for the full Round 1-3 history and evidence behind each of these).
+#
+# Same population composition as the interrupted first attempt
+# (tier2_cifar100_multiagent_quality_test.yaml: 4 elites + 8 immigrants + 8
+# crossover children, crossover_prob=1.0) for a direct, apples-to-apples
+# comparison -- but with a FRESH telemetry/checkpoint path, since the old
+# checkpoint's population was seeded by the pre-fix pipeline (population
+# from before structured output existed at all) and isn't a meaningful
+# resume target anymore. The old run/checkpoint is left untouched.
+#
+# Requires a local Ollama server (already running) with OPTISEARCH_LLM_MODEL
+# set (defaults to qwen2.5-coder:7b).
+#
+# Run with: python -m optisearch.cli --config experiments/configs/tier2_cifar100_multiagent_v2.yaml
+
+task:
+  type: cifar100_resnet
+  kwargs:
+    data_dir: ./data
+    subset_size: 8000
+    val_size: 1000
+    batch_size: 128
+    resnet_n: 3 # depth = 6n+2 -> ResNet-20, see _CifarResNet
+    seed: 0
+
+evolution:
+  population_size: 20
+  generations: 10
+  lr: 0.001
+  seeds: [0]
+  epochs: 3
+  max_wall_time_s: 300.0
+  device: cuda
+  tournament_k: 3
+  elite_count: 4 # 20%
+  immigrant_count: 8 # 40%
+  crossover_prob: 1.0 # remaining 8 slots (40%) -- always crossover, see header
+  num_workers: 1 # sequential -- same GPU also serves Ollama between generations
+  max_operator_attempts: 5
+  max_genome_depth: 6
+  dry_run_steps: 100
+  task_tier: tier2_cifar100_multiagent_v2
+  rng_seed: 0
+  checkpoint_path: experiments/runs/tier2_cifar100_multiagent_v2.ckpt.json
+
+operators:
+  mutation: "optisearch.evolution.mutation:RandomMutation" # only a same-parent fallback under crossover_prob=1.0
+  crossover: "optisearch.evolution.agents:MultiAgentCrossoverOperator"
+  immigrant: "optisearch.evolution.agents:MultiAgentImmigrantGenerator"
+
+fitness_weights:
+  performance: 1.0
+  diverged_penalty: 10.0
+
+telemetry:
+  path: experiments/runs/tier2_cifar100_multiagent_v2.jsonl
