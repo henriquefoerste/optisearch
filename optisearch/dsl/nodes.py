@@ -309,6 +309,309 @@ class Mean(Node):
 
 @_register
 @dataclasses.dataclass
+class Sigmoid(Node):
+    """Elementwise logistic sigmoid. Needed for soft-gating mechanisms
+    (MAGMA-style blockwise gates, RS-MR's alignment gates) that scale an
+    update by `sigmoid(some alignment/magnitude signal)` rather than a hard
+    threshold."""
+
+    x: Node
+
+    def eval(self, env: EvalEnv) -> torch.Tensor:
+        return torch.sigmoid(self.x.eval(env))
+
+
+@_register
+@dataclasses.dataclass
+class Transpose(Node):
+    """Swaps the last two dimensions (`.transpose(-2, -1)`, torch's `.mT`
+    convention) -- e.g. a building block for Gram-style `x @ x.T` terms
+    (Newton-Schulz/polar orthogonalization). No-op for `ndim < 2` (a vector
+    has no second dimension to swap), same guard idiom as `Centralize`.
+
+    ALSO a no-op whenever swapping would actually change the shape (any
+    non-square last two dimensions) -- confirmed live: this DSL applies one
+    genome across every parameter regardless of shape (`dsl/compiler.py`),
+    and most real `nn.Linear` weights are NOT square, so a bare
+    `Transpose(x)` reachable as a state/direction/scale expression silently
+    turned a `(64, 32)` parameter's update into shape `(32, 64)` -- which
+    crashes the compiler's in-place `p.add_`/`state[name].copy_` the moment
+    a non-square parameter hits it (validate.py's dry run alone never
+    catches this: its fixed `(4, 4)` shape is square). Without static
+    tensor-kind typing (Appendix B.5 in the OPTScientist paper; not yet
+    implemented here), the only way to keep every node safely
+    same-shape-in-same-shape-out is to check the actual invariant at eval
+    time rather than assume the caller only ever composes this into a
+    square-producing context."""
+
+    x: Node
+
+    def eval(self, env: EvalEnv) -> torch.Tensor:
+        value = self.x.eval(env)
+        if value.ndim < 2:
+            return value
+        transposed = value.transpose(-2, -1)
+        if transposed.shape != value.shape:
+            return value
+        return transposed
+
+
+@_register
+@dataclasses.dataclass
+class Diag(Node):
+    """Zeroes every off-diagonal element of `x`, keeping `x`'s own shape
+    (rectangular tensors use the `min(rows, cols)`-length diagonal, matching
+    `torch.diagonal`'s default) -- a shape-PRESERVING diagonal mask, not the
+    shape-changing "vector -> diagonal matrix" reading of `diag`, so it
+    composes with every other node here (all same-shape-in-same-shape-out).
+    Useful for a `P_t = diag(p_t)` diagonal-preconditioning mask (Appendix
+    A.4). No-op for `ndim < 2`, same guard idiom as `Transpose`."""
+
+    x: Node
+
+    def eval(self, env: EvalEnv) -> torch.Tensor:
+        value = self.x.eval(env)
+        if value.ndim < 2:
+            return value
+        rows, cols = value.shape[-2], value.shape[-1]
+        n = min(rows, cols)
+        idx = torch.arange(n, device=value.device)
+        mask = torch.zeros_like(value)
+        mask[..., idx, idx] = 1.0
+        return value * mask
+
+
+@_register
+@dataclasses.dataclass
+class Outer(Node):
+    """Rank-1 outer contraction of `a` and `b`. `RowMean`/`ColMean` already
+    keep their input's rank (`keepdim=True`), so `Outer(RowMean(x),
+    ColMean(x))` needs no special handling at all: `(rows, 1) * (1, cols)`
+    broadcasts straight into the `(rows, cols)` rank-1 reconstruction of
+    `x`, the same shape as `x` itself.
+
+    A bare 1-D operand (`ndim <= 1`) is a DIFFERENT, unsafe case: promoting
+    it to an explicit row/column vector unconditionally (an earlier version
+    of this node did exactly that) silently turns a 1-D parameter's own
+    gradient into a 2-D output -- e.g. `Outer(Grad(), Grad())` on a 1-D bias
+    parameter produced a `(n, n)` matrix where the compiler needs shape
+    `(n,)`, which crashes `p.add_` (this DSL applies one genome across every
+    parameter regardless of shape -- see `dsl/compiler.py` -- so a node
+    cannot assume it will only ever run against 2-D matrices). The promotion
+    is therefore only ever attempted when `env.param` is itself >= 2-D
+    (a real matrix parameter) AND the operand's element count matches the
+    corresponding side of `env.param`'s shape -- the one case where "this
+    1-D vector is meant to broadcast as a row/column of THIS matrix" is
+    actually unambiguous. Anything else (including every currently-existing
+    1-D primitive fed straight in) falls through to a plain elementwise
+    product, identical to `Mul` -- safe, never rank-changing, by
+    construction."""
+
+    a: Node
+    b: Node
+
+    def eval(self, env: EvalEnv) -> torch.Tensor:
+        av = self.a.eval(env)
+        bv = self.b.eval(env)
+        if env.param is not None and env.param.ndim >= 2:
+            rows, cols = env.param.shape[-2], env.param.shape[-1]
+            if av.ndim <= 1 and av.numel() == rows:
+                av = av.reshape(-1, 1)
+            if bv.ndim <= 1 and bv.numel() == cols:
+                bv = bv.reshape(1, -1)
+        return av * bv
+
+
+@_register
+@dataclasses.dataclass
+class RowMean(Node):
+    """Per-row mean: reduces over the LAST dimension, keepdim=True, so the
+    result broadcasts back against the full tensor -- for a 2-D `(rows,
+    cols)` matrix this is one value per row (`(rows, 1)`), the "row
+    statistic" the OPTScientist DSL calls `row_mean`. Well-defined for any
+    rank >= 1 by construction (`dim=-1` always exists); a 1-D tensor
+    degenerates to a single whole-tensor scalar, since there is no row/
+    column distinction left to make. No-op for `ndim == 0` (nothing to
+    reduce)."""
+
+    x: Node
+
+    def eval(self, env: EvalEnv) -> torch.Tensor:
+        value = self.x.eval(env)
+        if value.ndim == 0:
+            return value
+        return value.mean(dim=-1, keepdim=True)
+
+
+@_register
+@dataclasses.dataclass
+class ColMean(Node):
+    """Per-column mean: reduces over the FIRST dimension, keepdim=True --
+    mirrors `RowMean` (`dim=0` instead of `dim=-1`); for a 2-D matrix this
+    is one value per column (`(1, cols)`)."""
+
+    x: Node
+
+    def eval(self, env: EvalEnv) -> torch.Tensor:
+        value = self.x.eval(env)
+        if value.ndim == 0:
+            return value
+        return value.mean(dim=0, keepdim=True)
+
+
+@_register
+@dataclasses.dataclass
+class RowRMS(Node):
+    """Per-row RMS magnitude (`sqrt(mean(x^2))` over the last dimension,
+    keepdim=True) -- the row-statistic counterpart of `Norm`'s whole-tensor
+    magnitude, e.g. the denominator in Muon-style row-normalization
+    (`x / RowRMS(x)`). Same `dim=-1`/no-op-for-0-d convention as
+    `RowMean`."""
+
+    x: Node
+
+    def eval(self, env: EvalEnv) -> torch.Tensor:
+        value = self.x.eval(env)
+        if value.ndim == 0:
+            return value.abs()
+        return torch.sqrt((value * value).mean(dim=-1, keepdim=True).clamp_min(0))
+
+
+@_register
+@dataclasses.dataclass
+class ColRMS(Node):
+    """Per-column RMS magnitude, mirrors `RowRMS` (`dim=0` instead of
+    `dim=-1`)."""
+
+    x: Node
+
+    def eval(self, env: EvalEnv) -> torch.Tensor:
+        value = self.x.eval(env)
+        if value.ndim == 0:
+            return value.abs()
+        return torch.sqrt((value * value).mean(dim=0, keepdim=True).clamp_min(0))
+
+
+def _block_view(x: torch.Tensor) -> tuple[torch.Tensor, torch.Size]:
+    """Reshapes any-rank `x` (`ndim >= 1`) into a 2-D `(dim0, rest)` view for
+    block statistics -- dim 0 stays the "row" axis (same convention
+    `Centralize` already uses), every other dimension flattens into a single
+    "column" axis. The caller reshapes the (same-shape) result back with
+    `.reshape(shape)`."""
+    shape = x.shape
+    return x.reshape(shape[0], -1), shape
+
+
+def _block_stat(x2d: torch.Tensor, block_size: int, squared: bool) -> torch.Tensor:
+    """Per-block mean (or mean-of-squares, if `squared`) of `x2d`, broadcast
+    back to `x2d`'s own shape. Each dimension's block size is independently
+    clamped to that dimension's actual extent (`min(block_size, rows)` /
+    `min(block_size, cols)`) so a skinny `(n, 1)` view (e.g. a 1-D tensor
+    routed through `_block_view`) blocks only along the axis that actually
+    has more than one element, instead of diluting the single real column
+    with padding. Zero-pads up to a whole number of blocks before
+    reshaping -- a documented approximation when a dimension isn't evenly
+    divisible: the last, partial block is averaged together with zero
+    padding, which slightly UNDERSTATES that block's true magnitude; exact
+    whenever `block_size` divides the (clamped) dimension."""
+    rows, cols = x2d.shape
+    bs_r = max(1, min(block_size, rows))
+    bs_c = max(1, min(block_size, cols))
+    pad_r = (-rows) % bs_r
+    pad_c = (-cols) % bs_c
+    padded = torch.nn.functional.pad(x2d, (0, pad_c, 0, pad_r)) if (pad_r or pad_c) else x2d
+    padded_rows, padded_cols = padded.shape
+    blocks = padded.reshape(padded_rows // bs_r, bs_r, padded_cols // bs_c, bs_c)
+    values = blocks * blocks if squared else blocks
+    block_val = values.mean(dim=(1, 3))
+    full = block_val.repeat_interleave(bs_r, dim=0).repeat_interleave(bs_c, dim=1)
+    return full[:rows, :cols]
+
+
+@_register
+@dataclasses.dataclass
+class BlockRMS(Node):
+    """Per-block RMS magnitude of `x`, broadcast back to `x`'s full shape --
+    the block-granularity counterpart of `RowRMS`/`Norm`, e.g. the "compact
+    block-level state" damping term MAGMA-style gates use. `x` is first
+    reshaped to a `(dim0, rest)` 2-D view (see `_block_view`), so this is
+    well-defined for any tensor rank, then split into `block_size x
+    block_size` tiles by `_block_stat`."""
+
+    block_size_key: str
+    x: Node
+
+    def eval(self, env: EvalEnv) -> torch.Tensor:
+        value = self.x.eval(env)
+        if value.ndim == 0:
+            return value.abs()
+        x2d, shape = _block_view(value)
+        block_size = max(1, int(round(env.hyperparams[self.block_size_key])))
+        rms = torch.sqrt(_block_stat(x2d, block_size, squared=True).clamp_min(0))
+        return rms.reshape(shape)
+
+
+@_register
+@dataclasses.dataclass
+class BlockMask(Node):
+    """Zeroes every block of `x` whose block-level RMS falls below
+    `threshold_key` (compared blockwise, then broadcast back), keeping the
+    rest of `x` unchanged -- a block-granularity structured mask (Appendix
+    A.5: "structured masks can further suppress unreliable ... blocks"),
+    mirroring `ClipNorm`'s keyed-threshold convention."""
+
+    threshold_key: str
+    block_size_key: str
+    x: Node
+
+    def eval(self, env: EvalEnv) -> torch.Tensor:
+        value = self.x.eval(env)
+        if value.ndim == 0:
+            return value
+        x2d, shape = _block_view(value)
+        block_size = max(1, int(round(env.hyperparams[self.block_size_key])))
+        threshold = env.hyperparams[self.threshold_key]
+        rms = torch.sqrt(_block_stat(x2d, block_size, squared=True).clamp_min(0))
+        mask = (rms >= threshold).to(x2d.dtype)
+        return (x2d * mask).reshape(shape)
+
+
+@_register
+@dataclasses.dataclass
+class BlockCosSim(Node):
+    """Per-block cosine similarity between `a` and `b`
+    (`mean(a*b) / (sqrt(mean(a^2)) * sqrt(mean(b^2)) + eps)` inside each
+    block, broadcast back to full shape -- the per-block `N` in the classic
+    `sum`-based cosine-similarity formula cancels between numerator and
+    denominator, so block MEANS give the identical ratio without needing
+    the block's element count at all). This is the mechanism behind RS-MR's
+    momentum/gradient alignment gates (`block_cossim(m_t, g_t)`). Both
+    operands are reshaped through the same `(dim0, rest)` 2-D view (see
+    `_block_view`); `a` and `b` must already share a shape (typically both
+    are `Grad()`/`StateRef()` reads of the same parameter)."""
+
+    block_size_key: str
+    a: Node
+    b: Node
+
+    def eval(self, env: EvalEnv) -> torch.Tensor:
+        av = self.a.eval(env)
+        bv = self.b.eval(env)
+        if av.ndim == 0:
+            denom = av.abs() * bv.abs() + 1e-8
+            return (av * bv) / denom
+        a2d, shape = _block_view(av)
+        b2d, _ = _block_view(bv)
+        block_size = max(1, int(round(env.hyperparams[self.block_size_key])))
+        mean_ab = _block_stat(a2d * b2d, block_size, squared=False)
+        rms_a = torch.sqrt(_block_stat(a2d, block_size, squared=True).clamp_min(0))
+        rms_b = torch.sqrt(_block_stat(b2d, block_size, squared=True).clamp_min(0))
+        cossim = mean_ab / (rms_a * rms_b + 1e-8)
+        return cossim.reshape(shape)
+
+
+@_register
+@dataclasses.dataclass
 class Pow(Node):
     """`x ** exponent`, exponent a fixed hyperparameter (looked up by key,
     like `Rsqrt`'s `eps_key`). Base is clamped to >=0 first, the same

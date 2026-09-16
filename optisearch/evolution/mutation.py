@@ -147,7 +147,17 @@ def _mutate_hyperparam(genome: OptimizerGenome, rng: random.Random, max_depth: i
     # phenotypically-identical "mutant". Restrict to keys that can actually
     # change compiled behavior; fall back to the full set only if somehow
     # none are used (still better than crashing on an empty choice).
-    candidates = list(genome.used_hyperparam_keys()) or list(genome.hyperparams.keys())
+    # `sorted`, not a bare `list(...)` -- `used_hyperparam_keys()` returns a
+    # `set`, whose iteration order depends on the process's PYTHONHASHSEED
+    # (randomized per-process by default), so `rng.choice(list(a_set))`
+    # silently picked a DIFFERENT key for the same `rng` state depending on
+    # which process ran it -- a fixed integer seed stopped actually being
+    # reproducible across runs. Sorting fixes the candidate order (still a
+    # uniform `rng.choice` over the same membership, so the mutation's
+    # DISTRIBUTION is unchanged) at zero cost -- this codebase already
+    # treats determinism as worth paying for (see `fitness/evaluator.py`'s
+    # CUDA-determinism settings).
+    candidates = sorted(genome.used_hyperparam_keys()) or sorted(genome.hyperparams.keys())
     key = rng.choice(candidates)
     current = genome.hyperparams[key]
     if key in _BETA_LIKE_KEYS:

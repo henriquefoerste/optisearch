@@ -3,9 +3,10 @@ sampled from a small primitive grammar.
 
 Randomly sampled genomes all share one fixed hyperparameter-key namespace
 (`STANDARD_HYPERPARAMS`) so that any `Const`/`Rsqrt`/`ClipNorm`/`Lerp`/
-`BiasCorrect`/`Pow`/`DebiasWeight`/`Rectify` key reference is valid by
-construction -- mutation only ever perturbs the *values* in that shared
-namespace, never introduces new keys. Hand-encoded seed genomes
+`BiasCorrect`/`Pow`/`DebiasWeight`/`Rectify`/`BlockRMS`/`BlockMask`/
+`BlockCosSim` key reference is valid by construction -- mutation only ever
+perturbs the *values* in that shared namespace, never introduces new keys.
+Hand-encoded seed genomes
 (`library/known_optimizers.py`) intentionally use their own smaller,
 optimizer-specific hyperparameter sets; crossing a random genome's subtree
 into a seed can therefore reference a missing key, which is an expected,
@@ -32,11 +33,17 @@ from optisearch.dsl.nodes import (
     Abs,
     Add,
     BiasCorrect,
+    BlockCosSim,
+    BlockMask,
+    BlockRMS,
     Centralize,
     Clamp,
     ClipNorm,
+    ColMean,
+    ColRMS,
     Const,
     DebiasWeight,
+    Diag,
     Div,
     Grad,
     Lerp,
@@ -47,16 +54,21 @@ from optisearch.dsl.nodes import (
     Neg,
     Node,
     Norm,
+    Outer,
     Param,
     Pow,
     Rectify,
+    RowMean,
+    RowRMS,
     Rsqrt,
+    Sigmoid,
     Sign,
     Sqrt,
     Square,
     StateRef,
     StepValue,
     Sub,
+    Transpose,
 )
 from optisearch.dsl.validate import DEFAULT_DRY_RUN_LR, DEFAULT_DRY_RUN_STEPS, validate_genome
 from optisearch.library import known_optimizers as lib
@@ -71,14 +83,46 @@ STANDARD_HYPERPARAMS: dict[str, float] = {
     "weight_decay": 0.0,
     "exponent": 1.0,  # Pow's exponent -- starts at identity (x**1 == x)
     "threshold": 5.0,  # Rectify's n_sma_threshold, RAdam's paper default
+    "block_size": 16.0,  # BlockRMS/BlockMask/BlockCosSim's tile size (MAGMA-style default)
+    "block_mask_threshold": 0.0,  # BlockMask's RMS cutoff -- starts at identity (rms >= 0 always keeps every block)
 }
 
 STATE_POOL = ("m", "v")
 WEIGHT_DECAY_MODES = ("none", "coupled", "decoupled")
 
-_UNARY_SIMPLE = (Sign, Abs, Sqrt, Square, Neg, Centralize, Norm, Mean)
-_UNARY_KEYED = ((Rsqrt, "eps"), (ClipNorm, "max_norm"), (BiasCorrect, "beta1"), (Pow, "exponent"))
-_BINARY_SIMPLE = (Add, Sub, Mul, Div, Max, Min)
+_UNARY_SIMPLE = (
+    Sign,
+    Abs,
+    Sqrt,
+    Square,
+    Neg,
+    Centralize,
+    Norm,
+    Mean,
+    Sigmoid,
+    Transpose,
+    Diag,
+    RowMean,
+    ColMean,
+    RowRMS,
+    ColRMS,
+)
+# Each entry is `(node_class, keys)`, `keys` a tuple of hyperparameter-key
+# field values passed positionally BEFORE the single Node child (matching
+# every keyed-unary primitive's own field order, e.g. `Rsqrt(eps_key, x)`,
+# `BlockMask(threshold_key, block_size_key, x)`) -- `sample_unary` below
+# unpacks `keys` with `cls(*keys, child)`, so a node needing more than one
+# hyperparameter key (like `BlockMask`) slots in the same way a
+# single-key one does.
+_UNARY_KEYED = (
+    (Rsqrt, ("eps",)),
+    (ClipNorm, ("max_norm",)),
+    (BiasCorrect, ("beta1",)),
+    (Pow, ("exponent",)),
+    (BlockRMS, ("block_size",)),
+    (BlockMask, ("block_mask_threshold", "block_size")),
+)
+_BINARY_SIMPLE = (Add, Sub, Mul, Div, Max, Min, Outer)
 _BETA_KEYS = ("beta1", "beta2", "mu")
 
 
@@ -101,14 +145,22 @@ def sample_leaf(rng: random.Random, state_names) -> Node:
 def sample_unary(rng: random.Random, child: Node) -> Node:
     if rng.random() < 0.6:
         return rng.choice(_UNARY_SIMPLE)(child)
-    cls, key = rng.choice(_UNARY_KEYED)
-    return cls(key, child)
+    cls, keys = rng.choice(_UNARY_KEYED)
+    return cls(*keys, child)
 
 
 def sample_binary(rng: random.Random, a: Node, b: Node) -> Node:
-    if rng.random() < 0.7:
+    roll = rng.random()
+    if roll < 0.7:
         return rng.choice(_BINARY_SIMPLE)(a, b)
-    return Lerp(rng.choice(_BETA_KEYS), a, b)
+    # Keeps the original 70/30 simple/keyed split, subdividing the 30%
+    # keyed share between the two keyed-binary primitives (Lerp, the
+    # original one; BlockCosSim, added alongside the other block-ops
+    # primitives) rather than giving BlockCosSim equal weight with the
+    # 6-way _BINARY_SIMPLE pool.
+    if roll < 0.91:
+        return Lerp(rng.choice(_BETA_KEYS), a, b)
+    return BlockCosSim("block_size", a, b)
 
 
 def sample_ternary(rng: random.Random, x: Node, lo: Node, hi: Node) -> Node:
