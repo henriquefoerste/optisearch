@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
+import os
 import time
 
 import torch
@@ -17,6 +18,20 @@ from torch import nn
 from optisearch.dsl.compiler import compile
 from optisearch.dsl.genome import OptimizerGenome
 from optisearch.fitness.tasks import ProxyTask
+
+# Must be set before CUDA's context is created in this process (cuBLAS reads
+# it lazily at that point, not at import time -- plain `import torch` above
+# doesn't itself touch CUDA). `evaluate_seed`'s own `torch.use_deterministic_
+# algorithms(True)` isn't sufficient by itself for matmul-backed ops (cuBLAS
+# warns and falls back to a non-deterministic algorithm without this var
+# set, observed directly when writing the determinism regression test in
+# tests/test_fitness_eval_smoke.py). `setdefault` so a caller that already
+# set this explicitly (e.g. to the smaller `:16:8` workspace) isn't
+# overridden. Only takes effect if this module is imported before any other
+# code in the process touches CUDA -- true for every entry point this
+# project ships (`optisearch.cli`, `scripts/run_islands.py`), since none of
+# them do GPU work before building the task/evaluator.
+os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
 
 
 @dataclasses.dataclass
@@ -121,6 +136,19 @@ def evaluate_seed(
     device: str = "cpu",
 ) -> SeedMetrics:
     torch.manual_seed(seed)
+    # Without these, two evaluations of the SAME genome/hyperparams/seed on
+    # CUDA can produce measurably different val_acc (observed live: 0.114 vs
+    # 0.079 for a byte-identical genome+hyperparams+seed=0, a ~44% relative
+    # swing) -- `torch.manual_seed` alone only fixes weight init and the
+    # (CPU-side, since `_fixed_subset_loaders` passes no `generator=`)
+    # shuffling RNG; cuDNN's default conv/pooling backward algorithms are
+    # independently non-deterministic on GPU regardless of the Python seed.
+    # `warn_only=True` on `use_deterministic_algorithms` logs instead of
+    # raising for the rare op with no deterministic CUDA kernel, so this
+    # can't turn a previously-working genome into a crash.
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
+    torch.use_deterministic_algorithms(True, warn_only=True)
     model = task.model_fn().to(device)
     optimizer = compile(genome, model.parameters(), lr=lr)
     loss_fn = task.loss_fn

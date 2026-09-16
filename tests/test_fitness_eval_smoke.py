@@ -8,9 +8,13 @@ README) not a CI dependency.
 import statistics
 
 import pytest
+import torch
+from torch import nn
+from torch.utils.data import DataLoader, TensorDataset
 
 from optisearch.fitness import tasks
-from optisearch.fitness.evaluator import evaluate
+from optisearch.fitness.evaluator import evaluate, evaluate_seed
+from optisearch.fitness.tasks import ProxyTask
 from optisearch.library import known_optimizers as lib
 
 
@@ -69,6 +73,75 @@ def test_adam_improves_accuracy_on_mnist_mlp(tmp_path):
     metrics = evaluate(genome, task, lr=0.001, seeds=[0], epochs=2, max_wall_time_s=60)
     assert not metrics.per_seed[0].diverged
     assert metrics.per_seed[0].val_acc > 0.5
+
+
+def test_evaluate_seed_is_deterministic_on_cpu():
+    # Regression test for a live-observed bug: the SAME genome + hyperparams
+    # + seed evaluated independently (two different processes/generations of
+    # the same evolutionary run) produced different val_acc -- on CPU this
+    # would mean the seeding itself is incomplete, not cuDNN (see the CUDA
+    # variant below for that).
+    task = tasks.synthetic_classification_task(seed=0)
+    genome = lib.cautious_lion()
+
+    first = evaluate_seed(genome, task, lr=0.01, seed=0, epochs=3, max_wall_time_s=30, device="cpu")
+    second = evaluate_seed(genome, task, lr=0.01, seed=0, epochs=3, max_wall_time_s=30, device="cpu")
+
+    assert first.val_acc == second.val_acc
+    assert first.val_loss == second.val_loss
+    assert first.grad_norm_mean == second.grad_norm_mean
+    assert first.update_norm_mean == second.update_norm_mean
+
+
+def _synthetic_conv_task(seed: int = 0) -> ProxyTask:
+    """A tiny Conv2d+BatchNorm model over synthetic image-shaped tensors --
+    no dataset download, but (unlike `synthetic_classification_task`'s plain
+    MLP) it exercises cuDNN's convolution backward path, which is where the
+    live-observed CUDA non-determinism actually came from (see
+    `test_evaluate_seed_is_deterministic_on_cuda`)."""
+    gen = torch.Generator().manual_seed(seed)
+    num_classes = 4
+
+    def make_split(n: int) -> TensorDataset:
+        labels = torch.randint(0, num_classes, (n,), generator=gen)
+        images = torch.randn(n, 3, 8, 8, generator=gen)
+        return TensorDataset(images, labels)
+
+    def model_fn() -> nn.Module:
+        return nn.Sequential(
+            nn.Conv2d(3, 8, 3, padding=1),
+            nn.BatchNorm2d(8),
+            nn.ReLU(),
+            nn.Flatten(),
+            nn.Linear(8 * 8 * 8, num_classes),
+        )
+
+    return ProxyTask(
+        name="synthetic_conv",
+        train_loader=DataLoader(make_split(128), batch_size=16, shuffle=True),
+        val_loader=DataLoader(make_split(64), batch_size=16, shuffle=False),
+        model_fn=model_fn,
+        target_val_loss=0.5,
+    )
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a CUDA device to exercise cuDNN determinism")
+def test_evaluate_seed_is_deterministic_on_cuda():
+    # Before the `torch.backends.cudnn.deterministic`/`use_deterministic_algorithms`
+    # fix in evaluator.py, this reproduced the live bug directly: the same
+    # genome+hyperparams+seed on a conv+BatchNorm model gave a different
+    # val_acc/val_loss on independent runs (cuDNN's default conv backward
+    # algorithm is non-deterministic on GPU regardless of `torch.manual_seed`).
+    task = _synthetic_conv_task(seed=0)
+    genome = lib.adam()
+
+    first = evaluate_seed(genome, task, lr=0.01, seed=0, epochs=2, max_wall_time_s=60, device="cuda")
+    second = evaluate_seed(genome, task, lr=0.01, seed=0, epochs=2, max_wall_time_s=60, device="cuda")
+
+    assert first.val_acc == second.val_acc
+    assert first.val_loss == second.val_loss
+    assert first.grad_norm_mean == second.grad_norm_mean
+    assert first.update_norm_mean == second.update_norm_mean
 
 
 def test_adam_beats_sgd_on_induction_head_task():

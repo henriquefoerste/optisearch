@@ -1,5 +1,5 @@
 from optisearch.fitness.evaluator import CandidateMetrics, SeedMetrics
-from optisearch.fitness.objective import objective_vector, pareto_rank, scalarize
+from optisearch.fitness.objective import ObjectiveWeights, objective_vector, pareto_rank, scalarize
 
 
 def _seed(val_acc, diverged=False, timed_out=False, wall_time_to_target_s=None):
@@ -80,7 +80,7 @@ def test_pareto_rank_identifies_dominated_points():
 def test_objective_vector_all_diverged_is_negative_infinity():
     metrics = _metrics([_seed(0.0, diverged=True)])
     vec = objective_vector(metrics, program_node_count=5)
-    assert len(vec) == 3
+    assert len(vec) == 4
     assert all(v == float("-inf") for v in vec)
 
 
@@ -92,3 +92,29 @@ def test_objective_vector_covers_the_same_dimensions_as_scalarize():
     partially_diverged = _metrics([_seed(0.8), _seed(0.0, diverged=True)])
     partially_timed_out = _metrics([_seed(0.8), _seed(0.0, timed_out=True)])
     assert objective_vector(partially_diverged, 5) != objective_vector(partially_timed_out, 5)
+
+
+def test_variance_penalty_is_a_noop_by_default():
+    # Same mean val_acc, very different seed-to-seed spread -- with the
+    # default weights (variance_penalty=0.0) this must NOT distinguish them,
+    # so every existing single-seed config is scored identically to before.
+    consistent = _metrics([_seed(0.7), _seed(0.7)])
+    spread_out = _metrics([_seed(0.9), _seed(0.5)])
+    assert scalarize(consistent, 5) == scalarize(spread_out, 5)
+
+
+def test_variance_penalty_is_a_noop_with_a_single_seed():
+    # pstdev of one value is always 0, regardless of the weight -- a
+    # single-seed run can't be penalized for "spread" it never measured.
+    weights = ObjectiveWeights(variance_penalty=5.0)
+    metrics = _metrics([_seed(0.7)])
+    assert scalarize(metrics, 5, weights=weights) == scalarize(metrics, 5)
+
+
+def test_variance_penalty_prefers_the_more_consistent_candidate_when_weighted():
+    # Same mean val_acc (0.7), different spread -- only distinguishable once
+    # variance_penalty is actually turned on.
+    consistent = _metrics([_seed(0.7), _seed(0.7)])
+    spread_out = _metrics([_seed(0.9), _seed(0.5)])
+    weights = ObjectiveWeights(variance_penalty=1.0)
+    assert scalarize(consistent, 5, weights=weights) > scalarize(spread_out, 5, weights=weights)

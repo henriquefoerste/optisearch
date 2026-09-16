@@ -1,17 +1,21 @@
 """Fitness: a weighted scalarization (used by tournament selection/elitism,
 which just need a single comparable number) plus a Pareto-front ranking
-utility (used for analysis / keeping a diverse archive) over the same two
-underlying dimensions: performance, and reliability (divergence/timeout).
+utility (used for analysis / keeping a diverse archive) over the same three
+underlying dimensions: performance, seed-to-seed variance, and reliability
+(divergence/timeout).
 
-Deliberately just these two -- `time_to_target`, `memory`, and `complexity`
-terms used to also compete in the sum, but `memory`'s raw-bytes weight
-(tuned for a ~1M-param proxy task) silently came to dominate the score once
-a 130M-param task was added (a single extra state buffer cost ~0.5 fitness,
-dwarfing any realistic accuracy difference), and `variance` was always a
-no-op under single-seed evaluation (`pstdev` of one value is 0). Reintroduce
-a term only when it's actually being weighed by a real multi-seed/
-scale-aware run, not by default -- see git history for the previous version
-if one of these needs to come back."""
+`time_to_target`/`memory`/`complexity` terms used to also compete in the sum
+but were removed -- `memory`'s raw-bytes weight (tuned for a ~1M-param proxy
+task) silently came to dominate the score once a 130M-param task was added
+(a single extra state buffer cost ~0.5 fitness, dwarfing any realistic
+accuracy difference). `variance` (`ObjectiveWeights.variance_penalty`,
+default 0.0 -- opt-in) was reintroduced once a real multi-seed run existed to
+weigh it meaningfully: with `evolution.seeds` a single value, `pstdev` of one
+number is always 0 regardless of this weight, so single-seed configs are
+unaffected either way; set both `evolution.seeds` to 2+ values AND a nonzero
+`variance_penalty` to actually select for seed-robust optimizers instead of
+just seed-average-good ones. See git history for `time_to_target`/`memory`/
+`complexity` if one of those needs to come back."""
 
 from __future__ import annotations
 
@@ -29,6 +33,12 @@ class ObjectiveWeights:
     # numerically healthy but slow, which is a much smaller failure than
     # producing NaN/Inf. See SeedMetrics.diverged/.timed_out.
     timeout_penalty: float = 5.0
+    # Default 0.0 (opt-in, see module docstring): subtracts
+    # `variance_penalty * pstdev(val_acc across seeds)` from `performance`,
+    # so two candidates with the same mean val_acc but different seed-to-seed
+    # spread no longer tie -- the more consistent one scores higher. A no-op
+    # with fewer than 2 `evolution.seeds` configured.
+    variance_penalty: float = 0.0
 
 
 DEFAULT_WEIGHTS = ObjectiveWeights()
@@ -46,6 +56,7 @@ class _Components:
 
     has_successes: bool
     performance: float
+    stdev: float
     diverged_fraction: float
     timeout_fraction: float
 
@@ -56,10 +67,12 @@ def _compute_components(metrics: CandidateMetrics) -> _Components:
 
     finite_seeds = [s for s in metrics.per_seed if not s.diverged and not s.timed_out]
     if not finite_seeds:
-        return _Components(False, 0.0, diverged_fraction, timeout_fraction)
+        return _Components(False, 0.0, 0.0, diverged_fraction, timeout_fraction)
 
-    performance = _mean([s.val_acc for s in finite_seeds])
-    return _Components(True, performance, diverged_fraction, timeout_fraction)
+    accs = [s.val_acc for s in finite_seeds]
+    performance = _mean(accs)
+    stdev = statistics.pstdev(accs) if len(accs) > 1 else 0.0
+    return _Components(True, performance, stdev, diverged_fraction, timeout_fraction)
 
 
 def scalarize(
@@ -72,7 +85,9 @@ def scalarize(
     the surviving seeds looked good. Divergence (NaN/Inf) and timeout
     (numerically fine but slow) are penalized separately -- see
     `ObjectiveWeights.diverged_penalty` / `.timeout_penalty` -- so a slow but
-    stable candidate isn't scored as if it had blown up. `program_node_count`
+    stable candidate isn't scored as if it had blown up. Seed-to-seed spread
+    in val_acc is penalized via `.variance_penalty` (0.0 by default, a no-op
+    with under 2 `evolution.seeds` -- see module docstring). `program_node_count`
     is accepted but unweighed here -- kept in the signature so callers/tests
     don't need a separate no-complexity code path; see the module docstring
     for why complexity/memory/time-to-target aren't scored by default."""
@@ -82,23 +97,24 @@ def scalarize(
 
     return (
         weights.performance * c.performance
+        - weights.variance_penalty * c.stdev
         - weights.diverged_penalty * c.diverged_fraction
         - weights.timeout_penalty * c.timeout_fraction
     )
 
 
 def objective_vector(metrics: CandidateMetrics, program_node_count: int) -> tuple[float, ...]:
-    """`(performance, -diverged_fraction, -timeout_fraction)` -- every entry
-    oriented so "higher is better", which makes Pareto dominance a plain
-    elementwise comparison. Deliberately the SAME dimensions `scalarize`
-    scores (via the shared `_compute_components`), not a narrower or wider
-    subset of them -- a Pareto front computed over different objectives than
-    the scalar fitness would rank differently from what selection actually
-    optimizes for."""
+    """`(performance, -stdev, -diverged_fraction, -timeout_fraction)` --
+    every entry oriented so "higher is better", which makes Pareto dominance
+    a plain elementwise comparison. Deliberately the SAME dimensions
+    `scalarize` scores (via the shared `_compute_components`), not a
+    narrower or wider subset of them -- a Pareto front computed over
+    different objectives than the scalar fitness would rank differently from
+    what selection actually optimizes for."""
     c = _compute_components(metrics)
     if not c.has_successes:
-        return (float("-inf"),) * 3
-    return (c.performance, -c.diverged_fraction, -c.timeout_fraction)
+        return (float("-inf"),) * 4
+    return (c.performance, -c.stdev, -c.diverged_fraction, -c.timeout_fraction)
 
 
 def _dominates(a: tuple[float, ...], b: tuple[float, ...]) -> bool:
