@@ -1,0 +1,137 @@
+[
+  {
+    "candidate_id": "8713d79ce6be",
+    "name": "agent-cross(agent-cross(random-4-1,agen\u2026",
+    "smoke_fitness": 0.09748483261944196,
+    "full_training_mean_val_acc": 0.6071666666666666,
+    "full_training_stdev_val_acc": 0.012821986325578977,
+    "num_diverged": 0,
+    "report_file": "experiments/validation/batch_run_5seedsisland0/8713d79ce6be.json"
+  },
+  {
+    "candidate_id": "dfe702579b56",
+    "name": "agent-cross(agent-cross(agent-cross(ran\u2026",
+    "smoke_fitness": 0.09748483261944196,
+    "full_training_mean_val_acc": 0.6071666666666666,
+    "full_training_stdev_val_acc": 0.012821986325578977,
+    "num_diverged": 0,
+    "report_file": "experiments/validation/batch_run_5seedsisland0/dfe702579b56.json"
+  },
+  {
+    "candidate_id": "714be9f45be7",
+    "name": "agent-cross(agent-cross(agent-cross(ran\u2026",
+    "smoke_fitness": 0.09748483261944196,
+    "full_training_mean_val_acc": 0.6071666666666666,
+    "full_training_stdev_val_acc": 0.012821986325578977,
+    "num_diverged": 0,
+    "report_file": "experiments/validation/batch_run_5seedsisland0/714be9f45be7.json"
+  },
+  {
+    "candidate_id": "f061fc18b7dc",
+    "name": "agent-cross(agent-cross(agent-cross(ran\u2026",
+    "smoke_fitness": 0.09748483261944196,
+    "full_training_mean_val_acc": 0.6071666666666666,
+    "full_training_stdev_val_acc": 0.012821986325578977,
+    "num_diverged": 0,
+    "report_file": "experiments/validation/batch_run_5seedsisland0/f061fc18b7dc.json"
+  },
+  {
+    "candidate_id": "9cfb4d176624",
+    "name": "agent-cross(agent-cross(agent-cross(age\u2026",
+    "smoke_fitness": 0.09748483261944196,
+    "full_training_mean_val_acc": 0.6071666666666666,
+    "full_training_stdev_val_acc": 0.012821986325578977,
+    "num_diverged": 0,
+    "report_file": "experiments/validation/batch_run_5seedsisland0/9cfb4d176624.json"
+  },
+  {
+    "candidate_id": "0e8c1c90c635",
+    "name": "agent-cross(agent-cross(agent-cross(age\u2026",
+    "smoke_fitness": 0.09748483261944196,
+    "full_training_mean_val_acc": 0.6071666666666666,
+    "full_training_stdev_val_acc": 0.012821986325578977,
+    "num_diverged": 0,
+    "report_file": "experiments/validation/batch_run_5seedsisland0/0e8c1c90c635.json"
+  },
+  {
+    "candidate_id": "f7547f97d28d",
+    "name": "agent-cross(agent-cross(agent-cross(ran\u2026",
+    "smoke_fitness": 0.09748483261944196,
+    "full_training_mean_val_acc": 0.6071666666666666,
+    "full_training_stdev_val_acc": 0.012821986325578977,
+    "num_diverged": 0,
+    "report_file": "experiments/validation/batch_run_5seedsisland0/f7547f97d28d.json"
+  },
+  {
+    "candidate_id": "58d4c9e8cf85",
+    "name": "agent-cross(agent-cross(agent-cross(age\u2026",
+    "smoke_fitness": 0.09748483261944196,
+    "full_training_mean_val_acc": 0.6071666666666666,
+    "full_training_stdev_val_acc": 0.012821986325578977,
+    "num_diverged": 0,
+    "report_file": "experiments/validation/batch_run_5seedsisland0/58d4c9e8cf85.json"
+  },
+  {
+    "candidate_id": "1e5c3ed3e791",
+    "name": "agent-cross(agent-278,agent-cross(agent\u2026",
+    "smoke_fitness": 0.09942387739643578,
+    "full_training_mean_val_acc": 0.5803666666666667,
+    "full_training_stdev_val_acc": 0.005632347053700941,
+    "num_diverged": 0,
+    "report_file": "experiments/validation/batch_run_5seedsisland0/1e5c3ed3e791.json"
+  },
+  {
+    "candidate_id": "5e45d637714b",
+    "name": "agent-cross(agent-cross(agent-278,agent\u2026",
+    "smoke_fitness": 0.09942387739643578,
+    "full_training_mean_val_acc": 0.5803666666666667,
+    "full_training_stdev_val_acc": 0.005632347053700941,
+    "num_diverged": 0,
+    "report_file": "experiments/validation/batch_run_5seedsisland0/5e45d637714b.json"
+  },
+  {
+    "candidate_id": "10a90e9a6b12",
+    "name": "agent-cross(agent-cross(agent-278,agent\u2026",
+    "smoke_fitness": 0.09942387739643578,
+    "full_training_mean_val_acc": 0.5803666666666667,
+    "full_training_stdev_val_acc": 0.005632347053700941,
+    "num_diverged": 0,
+    "report_file": "experiments/validation/batch_run_5seedsisland0/10a90e9a6b12.json"
+  },
+  {
+    "candidate_id": "5b91e33b9cb0",
+    "name": "agent-cross(agent-490,agent-cross(agent\u2026",
+    "smoke_fitness": 0.09942387739643578,
+    "full_training_mean_val_acc": 0.5803666666666667,
+    "full_training_stdev_val_acc": 0.005632347053700941,
+    "num_diverged": 0,
+    "report_file": "experiments/validation/batch_run_5seedsisland0/5b91e33b9cb0.json"
+  },
+  {
+    "candidate_id": "e50f8d3bdcd4",
+    "name": "agent-cross(agent-490,agent-cross(agent\u2026",
+    "smoke_fitness": 0.09942387739643578,
+    "full_training_mean_val_acc": 0.5803666666666667,
+    "full_training_stdev_val_acc": 0.005632347053700941,
+    "num_diverged": 0,
+    "report_file": "experiments/validation/batch_run_5seedsisland0/e50f8d3bdcd4.json"
+  },
+  {
+    "candidate_id": "d20f0b4780c3",
+    "name": "agent-cross(agent-691,agent-cross(agent\u2026",
+    "smoke_fitness": 0.09942387739643578,
+    "full_training_mean_val_acc": 0.5803666666666667,
+    "full_training_stdev_val_acc": 0.005632347053700941,
+    "num_diverged": 0,
+    "report_file": "experiments/validation/batch_run_5seedsisland0/d20f0b4780c3.json"
+  },
+  {
+    "candidate_id": "d7ae7f3c3c64",
+    "name": "agent-cross(agent-cross(agent-cross(age\u2026",
+    "smoke_fitness": 0.10109055260180172,
+    "full_training_mean_val_acc": 0.5773666666666667,
+    "full_training_stdev_val_acc": 0.005034216258101502,
+    "num_diverged": 0,
+    "report_file": "experiments/validation/batch_run_5seedsisland0/d7ae7f3c3c64.json"
+  }
+]

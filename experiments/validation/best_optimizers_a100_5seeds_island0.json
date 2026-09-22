@@ -1,0 +1,3002 @@
+[
+  {
+    "candidate_id": "d7ae7f3c3c64",
+    "run_id": "16a67fce1169",
+    "generation": 11,
+    "genome": {
+      "name": "agent-cross(agent-cross(agent-cross(age\u2026",
+      "state_defs": {
+        "sign_ema": {
+          "type": "Lerp",
+          "beta_key": "decay_sign_beta",
+          "a": {
+            "type": "StateRef",
+            "name": "sign_ema"
+          },
+          "b": {
+            "type": "Sign",
+            "x": {
+              "type": "Grad"
+            }
+          }
+        }
+      },
+      "direction_expr": {
+        "type": "StateRef",
+        "name": "sign_ema"
+      },
+      "scale_expr": {
+        "type": "Clamp",
+        "x": {
+          "type": "Rsqrt",
+          "eps_key": "epsilon",
+          "x": {
+            "type": "Add",
+            "a": {
+              "type": "Const",
+              "key": "one"
+            },
+            "b": {
+              "type": "StateRef",
+              "name": "sign_ema"
+            }
+          }
+        },
+        "lo": {
+          "type": "Const",
+          "key": "lower_bound"
+        },
+        "hi": {
+          "type": "Const",
+          "key": "upper_bound"
+        }
+      },
+      "hyperparams": {
+        "lr": 0.01,
+        "decay_sign_beta": 0.9,
+        "epsilon": 1.0,
+        "one": 1.0,
+        "lower_bound": 0.0001,
+        "upper_bound": 0.1
+      },
+      "weight_decay_mode": "decoupled",
+      "cautious": true,
+      "orthogonalize_grad": false,
+      "lars_trust_ratio": false,
+      "metadata": {
+        "agent_crossover": {
+          "model": "qwen2.5-coder:32b-instruct-q5_K_M",
+          "parent_a": "agent-cross(agent-cross(agent-278,agent\u2026",
+          "parent_b": "agent-681",
+          "crossover_rationale": "The child optimizer inherits the sign-based momentum mechanism (using Lerp for 'sign_ema') from Parent A to leverage adaptive step sizes based on the sign of gradients. From Parent B, it borrows the adaptive bounds on step size, clamped between lower_bound and upper_bound, to ensure stable and moderated updates.",
+          "engineer_report": "Training was numerically stable, as it did not diverge or time out, completing all four total steps in 0.41 seconds. The validation accuracy of 0.1171875 is slightly above the random-guess baseline of 0.1, indicating minimal learning beyond chance. Notably, the gradient norm mean (0.7204420119524002) and final values (0.6048455834388733) are consistent, while the update norm shows a slight increase from mean (0.03606961201876402) to final (0.056184761226177216), suggesting some adaptation but not aggressive step sizes. Given the limited data and single epoch, this smoke test appears inconclusive regarding the optimizer's full potential.",
+          "effective_lr": 0.01,
+          "smoke_metrics": {
+            "seed": 0,
+            "val_acc": 0.1171875,
+            "val_loss": 2.2991676330566406,
+            "epoch_to_target_loss": null,
+            "wall_time_to_target_s": null,
+            "wall_time_s": 0.41310256253927946,
+            "diverged": false,
+            "timed_out": false,
+            "total_steps": 4,
+            "steps_per_second": 9.682825435438115,
+            "grad_norm_mean": 0.7204420119524002,
+            "grad_norm_final": 0.6048455834388733,
+            "update_norm_mean": 0.03606961201876402,
+            "update_norm_final": 0.056184761226177216
+          },
+          "reviewer_reasoning": "1. The candidate optimizer completed training without divergence or timeout, achieving a validation accuracy of 0.1171875, which is just above the random-guess baseline of 0.1. While there is some minimal learning signal, the inconclusive nature of the results, coupled with the limited data from a single epoch and only four steps, does not provide strong evidence to justify full fitness evaluation. The mechanism appears novel in combining sign-based momentum with adaptive bounds on step size, but the current performance is marginal.",
+          "admitted_via": "best_of_n_smoke_test"
+        }
+      }
+    },
+    "parent_ids": [
+      "20c1aceea2c1",
+      "83ab26b5671e"
+    ],
+    "operator_applied": "crossover",
+    "created_at": "2026-09-15T23:11:38.662233+00:00",
+    "task_tier": "tier2_cifar100_islands_a100_5seed_island0",
+    "config_hash": "363fdd2074ad-tier2_cifar100_islands_a100_5seed_island0",
+    "per_seed_metrics": [
+      {
+        "seed": 0,
+        "val_acc": 0.106,
+        "val_loss": 3.9732587432861326,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.925814119167626,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 15.847974663317279,
+        "grad_norm_mean": 2.7449221781321933,
+        "grad_norm_final": 5.047556400299072,
+        "update_norm_mean": 0.16518059747402,
+        "update_norm_final": 0.16034212708473206
+      },
+      {
+        "seed": 1,
+        "val_acc": 0.101,
+        "val_loss": 3.9135946712493896,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.843715808354318,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 15.95782970971688,
+        "grad_norm_mean": 2.6878752140771773,
+        "grad_norm_final": 4.883232593536377,
+        "update_norm_mean": 0.16454790587778445,
+        "update_norm_final": 0.1662849336862564
+      },
+      {
+        "seed": 2,
+        "val_acc": 0.105,
+        "val_loss": 3.921500967025757,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.888384137302637,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 15.897871217583512,
+        "grad_norm_mean": 2.985133146482801,
+        "grad_norm_final": 5.795272350311279,
+        "update_norm_mean": 0.16436984618662526,
+        "update_norm_final": 0.15941660106182098
+      },
+      {
+        "seed": 3,
+        "val_acc": 0.111,
+        "val_loss": 3.824852569580078,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.92752717062831,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 15.845698550611141,
+        "grad_norm_mean": 2.94583543961641,
+        "grad_norm_final": 4.8369832038879395,
+        "update_norm_mean": 0.1651831285821067,
+        "update_norm_final": 0.15920236706733704
+      },
+      {
+        "seed": 4,
+        "val_acc": 0.101,
+        "val_loss": 3.9391856117248536,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.838376424275339,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 15.965027063376999,
+        "grad_norm_mean": 2.7500476483945495,
+        "grad_norm_final": 4.617611408233643,
+        "update_norm_mean": 0.16571039044194752,
+        "update_norm_final": 0.16014564037322998
+      }
+    ],
+    "optimizer_memory_bytes": 1113296,
+    "num_state_tensors": 1,
+    "program_complexity": {
+      "node_count": 12,
+      "tree_depth": 4
+    },
+    "fitness_scalar": 0.10109055260180172,
+    "pareto_rank": 0,
+    "cache_hit": false
+  },
+  {
+    "candidate_id": "1e5c3ed3e791",
+    "run_id": "16a67fce1169",
+    "generation": 5,
+    "genome": {
+      "name": "agent-cross(agent-278,agent-cross(agent\u2026",
+      "state_defs": {
+        "sign_ema": {
+          "type": "Lerp",
+          "beta_key": "decay_sign_beta",
+          "a": {
+            "type": "StateRef",
+            "name": "sign_ema"
+          },
+          "b": {
+            "type": "Sign",
+            "x": {
+              "type": "Grad"
+            }
+          }
+        },
+        "grad_max": {
+          "type": "Max",
+          "a": {
+            "type": "StateRef",
+            "name": "grad_max"
+          },
+          "b": {
+            "type": "Abs",
+            "x": {
+              "type": "Grad"
+            }
+          }
+        }
+      },
+      "direction_expr": {
+        "type": "StateRef",
+        "name": "sign_ema"
+      },
+      "scale_expr": {
+        "type": "Rsqrt",
+        "eps_key": "eps",
+        "x": {
+          "type": "Add",
+          "a": {
+            "type": "Const",
+            "key": "one"
+          },
+          "b": {
+            "type": "StateRef",
+            "name": "grad_max"
+          }
+        }
+      },
+      "hyperparams": {
+        "lr": 0.001,
+        "decay_sign_beta": 0.9,
+        "eps": 1.0,
+        "one": 1.0
+      },
+      "weight_decay_mode": "decoupled",
+      "cautious": true,
+      "orthogonalize_grad": false,
+      "lars_trust_ratio": false,
+      "metadata": {
+        "agent_crossover": {
+          "model": "qwen2.5-coder:32b-instruct-q5_K_M",
+          "parent_a": "agent-278",
+          "parent_b": "agent-cross(agent-cross(agent-cross(ran\u2026",
+          "crossover_rationale": "The child optimizer inherits the sign-based momentum mechanism (using Lerp for 'sign_ema') from Parent A to leverage adaptive step sizes. From Parent B, it borrows the running MAX scale normalization mechanism to allow rapid adaptation to changes in the loss landscape while stabilizing updates. This combination creates a coherent design that balances directionality with adaptive scaling.",
+          "engineer_report": "Training was numerically stable, as it did not diverge nor timeout, completing a total of 4 steps in 0.44 seconds. The validation accuracy (val_acc) achieved was 0.109375, which is very close to the random-guess baseline accuracy of 0.1, indicating that the model did not learn significantly beyond chance. Notably, both the gradient norms and update norms showed some variation: the grad_norm_mean was 0.7100833505392075 and reduced to 0.5549442768096924 by the final step, while the update_norm_mean started at 0.018111071083694696 and increased slightly to 0.028369778767228127 by the end, suggesting some adaptation but not strong learning dynamics. Given these results from a single short run on a small task, this smoke test appears inconclusive regarding the optimizer's full potential.",
+          "effective_lr": 0.001,
+          "smoke_metrics": {
+            "seed": 0,
+            "val_acc": 0.109375,
+            "val_loss": 2.300971508026123,
+            "epoch_to_target_loss": null,
+            "wall_time_to_target_s": null,
+            "wall_time_s": 0.4417554438114166,
+            "diverged": false,
+            "timed_out": false,
+            "total_steps": 4,
+            "steps_per_second": 9.054783718087199,
+            "grad_norm_mean": 0.7100833505392075,
+            "grad_norm_final": 0.5549442768096924,
+            "update_norm_mean": 0.018111071083694696,
+            "update_norm_final": 0.028369778767228127
+          },
+          "reviewer_reasoning": "The candidate optimizer did not demonstrate significant learning as it achieved a validation accuracy of 0.109375, which is only slightly above the random-guess baseline of 0.1. Although training was numerically stable and completed without divergence or timeout, the lack of meaningful progress in terms of val_acc suggests that the optimizer did not learn beyond chance. The small number of steps (4) might have been insufficient to draw strong conclusions, but the observed metrics do not provide a compelling signal of effectiveness.",
+          "admitted_via": "best_of_n_smoke_test"
+        }
+      }
+    },
+    "parent_ids": [
+      "9a240db65620",
+      "714be9f45be7"
+    ],
+    "operator_applied": "crossover",
+    "created_at": "2026-09-15T06:29:17.846406+00:00",
+    "task_tier": "tier2_cifar100_islands_a100_5seed_island0",
+    "config_hash": "363fdd2074ad-tier2_cifar100_islands_a100_5seed_island0",
+    "per_seed_metrics": [
+      {
+        "seed": 0,
+        "val_acc": 0.103,
+        "val_loss": 3.9563448257446288,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.321234515868127,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.694292458573564,
+        "grad_norm_mean": 2.8538081576584506,
+        "grad_norm_final": 5.629673480987549,
+        "update_norm_mean": 0.08586195814940664,
+        "update_norm_final": 0.08431852608919144
+      },
+      {
+        "seed": 1,
+        "val_acc": 0.097,
+        "val_loss": 3.946364418029785,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.617178962565958,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.269009938558646,
+        "grad_norm_mean": 2.716335339520974,
+        "grad_norm_final": 5.005361557006836,
+        "update_norm_mean": 0.08527204258337853,
+        "update_norm_final": 0.08505096286535263
+      },
+      {
+        "seed": 2,
+        "val_acc": 0.103,
+        "val_loss": 3.8504694328308107,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.403353846631944,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.574071325149873,
+        "grad_norm_mean": 2.882489517252281,
+        "grad_norm_final": 5.059010982513428,
+        "update_norm_mean": 0.08489067430691745,
+        "update_norm_final": 0.08047202229499817
+      },
+      {
+        "seed": 3,
+        "val_acc": 0.105,
+        "val_loss": 3.929257453918457,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.447009076364338,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.510863120589743,
+        "grad_norm_mean": 3.1137467149704223,
+        "grad_norm_final": 6.760691165924072,
+        "update_norm_mean": 0.08520945293641595,
+        "update_norm_final": 0.08609015494585037
+      },
+      {
+        "seed": 4,
+        "val_acc": 0.11,
+        "val_loss": 3.842319887161255,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.554418790154159,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.35737837034712,
+        "grad_norm_mean": 2.936007886336594,
+        "grad_norm_final": 4.472628593444824,
+        "update_norm_mean": 0.08614410231353115,
+        "update_norm_final": 0.08583145588636398
+      }
+    ],
+    "optimizer_memory_bytes": 2226592,
+    "num_state_tensors": 2,
+    "program_complexity": {
+      "node_count": 13,
+      "tree_depth": 3
+    },
+    "fitness_scalar": 0.09942387739643578,
+    "pareto_rank": 0,
+    "cache_hit": false
+  },
+  {
+    "candidate_id": "5e45d637714b",
+    "run_id": "16a67fce1169",
+    "generation": 6,
+    "genome": {
+      "name": "agent-cross(agent-cross(agent-278,agent\u2026",
+      "state_defs": {
+        "sign_ema": {
+          "type": "Lerp",
+          "beta_key": "decay_sign_beta",
+          "a": {
+            "type": "StateRef",
+            "name": "sign_ema"
+          },
+          "b": {
+            "type": "Sign",
+            "x": {
+              "type": "Grad"
+            }
+          }
+        },
+        "grad_max": {
+          "type": "Max",
+          "a": {
+            "type": "StateRef",
+            "name": "grad_max"
+          },
+          "b": {
+            "type": "Abs",
+            "x": {
+              "type": "Grad"
+            }
+          }
+        }
+      },
+      "direction_expr": {
+        "type": "StateRef",
+        "name": "sign_ema"
+      },
+      "scale_expr": {
+        "type": "Rsqrt",
+        "eps_key": "eps",
+        "x": {
+          "type": "Add",
+          "a": {
+            "type": "Const",
+            "key": "one"
+          },
+          "b": {
+            "type": "StateRef",
+            "name": "grad_max"
+          }
+        }
+      },
+      "hyperparams": {
+        "lr": 0.001,
+        "decay_sign_beta": 0.9,
+        "eps": 1.0,
+        "one": 1.0
+      },
+      "weight_decay_mode": "coupled",
+      "cautious": true,
+      "orthogonalize_grad": false,
+      "lars_trust_ratio": false,
+      "metadata": {
+        "agent_crossover": {
+          "model": "qwen2.5-coder:32b-instruct-q5_K_M",
+          "parent_a": "agent-cross(agent-278,agent-cross(agent\u2026",
+          "parent_b": "agent-cross(agent-cross(agent-cross(ran\u2026",
+          "crossover_rationale": "The child optimizer inherits the sign-based momentum mechanism (using Lerp for 'sign_ema') from Parent A to leverage adaptive step sizes based on the sign of gradients. From Parent B, it borrows the coupled weight decay mode to ensure that weight decay is applied directly into the gradient before anything else runs, which can help in stabilizing training and improving generalization.",
+          "engineer_report": "Training was numerically stable, as it did not diverge or time out, completing four total steps in 1.15 seconds. The validation accuracy of 0.109375 and validation loss of 2.300971508026123 indicate that the model learned very little beyond the random-guess baseline accuracy of 0.1. Notably, the gradient norm mean was 0.7100833505392075 and decreased to a final value of 0.5549442768096924, while the update norm mean was 0.018111071083694696 and increased slightly to 0.028369778767228127 by the end of training. Given the limited data from this single epoch smoke test, the performance is inconclusive, suggesting neither a strong potential nor significant issues that would rule out further evaluation.",
+          "effective_lr": 0.001,
+          "smoke_metrics": {
+            "seed": 0,
+            "val_acc": 0.109375,
+            "val_loss": 2.300971508026123,
+            "epoch_to_target_loss": null,
+            "wall_time_to_target_s": null,
+            "wall_time_s": 1.1474870946258307,
+            "diverged": false,
+            "timed_out": false,
+            "total_steps": 4,
+            "steps_per_second": 3.4858779839300142,
+            "grad_norm_mean": 0.7100833505392075,
+            "grad_norm_final": 0.5549442768096924,
+            "update_norm_mean": 0.018111071083694696,
+            "update_norm_final": 0.028369778767228127
+          },
+          "reviewer_reasoning": "1. The candidate optimizer completed training without divergence or timeout, and it achieved a validation accuracy of 0.109375, which is above the random-guess baseline of 0.1. However, the validation loss of 2.300971508026123 suggests that the learning signal is weak. The gradient norm decreased from a mean of 0.7100833505392075 to 0.5549442768096924, indicating some stability, but the update norm increased slightly from 0.018111071083694696 to 0.028369778767228127, which is not indicative of strong learning. Given that the performance is only marginally better than random guessing and considering the limited data from this single epoch smoke test, it is a marginal call. However, the underlying mechanism combining sign-based momentum with coupled weight decay is sufficiently novel to warrant further evaluation.",
+          "admitted_via": "reviewer_accept"
+        }
+      }
+    },
+    "parent_ids": [
+      "1e5c3ed3e791",
+      "f061fc18b7dc"
+    ],
+    "operator_applied": "crossover",
+    "created_at": "2026-09-15T09:06:37.351039+00:00",
+    "task_tier": "tier2_cifar100_islands_a100_5seed_island0",
+    "config_hash": "363fdd2074ad-tier2_cifar100_islands_a100_5seed_island0",
+    "per_seed_metrics": [
+      {
+        "seed": 0,
+        "val_acc": 0.103,
+        "val_loss": 3.9563448257446288,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.557806094177067,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.352584431678604,
+        "grad_norm_mean": 2.8538081576584506,
+        "grad_norm_final": 5.629673480987549,
+        "update_norm_mean": 0.08586195814940664,
+        "update_norm_final": 0.08431852608919144
+      },
+      {
+        "seed": 1,
+        "val_acc": 0.097,
+        "val_loss": 3.946364418029785,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.734718604944646,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.10605301778274,
+        "grad_norm_mean": 2.716335339520974,
+        "grad_norm_final": 5.005361557006836,
+        "update_norm_mean": 0.08527204258337853,
+        "update_norm_final": 0.08505096286535263
+      },
+      {
+        "seed": 2,
+        "val_acc": 0.103,
+        "val_loss": 3.8504694328308107,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.543774566613138,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.372461096617833,
+        "grad_norm_mean": 2.882489517252281,
+        "grad_norm_final": 5.059010982513428,
+        "update_norm_mean": 0.08489067430691745,
+        "update_norm_final": 0.08047202229499817
+      },
+      {
+        "seed": 3,
+        "val_acc": 0.105,
+        "val_loss": 3.929257453918457,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.628402932547033,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.253306760724904,
+        "grad_norm_mean": 3.1137467149704223,
+        "grad_norm_final": 6.760691165924072,
+        "update_norm_mean": 0.08520945293641595,
+        "update_norm_final": 0.08609015494585037
+      },
+      {
+        "seed": 4,
+        "val_acc": 0.11,
+        "val_loss": 3.842319887161255,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.661776046268642,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.206793823696636,
+        "grad_norm_mean": 2.936007886336594,
+        "grad_norm_final": 4.472628593444824,
+        "update_norm_mean": 0.08614410231353115,
+        "update_norm_final": 0.08583145588636398
+      }
+    ],
+    "optimizer_memory_bytes": 2226592,
+    "num_state_tensors": 2,
+    "program_complexity": {
+      "node_count": 13,
+      "tree_depth": 3
+    },
+    "fitness_scalar": 0.09942387739643578,
+    "pareto_rank": 0,
+    "cache_hit": false
+  },
+  {
+    "candidate_id": "10a90e9a6b12",
+    "run_id": "16a67fce1169",
+    "generation": 7,
+    "genome": {
+      "name": "agent-cross(agent-cross(agent-278,agent\u2026",
+      "state_defs": {
+        "sign_ema": {
+          "type": "Lerp",
+          "beta_key": "decay_sign_beta",
+          "a": {
+            "type": "StateRef",
+            "name": "sign_ema"
+          },
+          "b": {
+            "type": "Sign",
+            "x": {
+              "type": "Grad"
+            }
+          }
+        },
+        "grad_max": {
+          "type": "Max",
+          "a": {
+            "type": "StateRef",
+            "name": "grad_max"
+          },
+          "b": {
+            "type": "Abs",
+            "x": {
+              "type": "Grad"
+            }
+          }
+        }
+      },
+      "direction_expr": {
+        "type": "StateRef",
+        "name": "sign_ema"
+      },
+      "scale_expr": {
+        "type": "Rsqrt",
+        "eps_key": "eps",
+        "x": {
+          "type": "Clamp",
+          "x": {
+            "type": "Add",
+            "a": {
+              "type": "Const",
+              "key": "one"
+            },
+            "b": {
+              "type": "StateRef",
+              "name": "grad_max"
+            }
+          },
+          "lo": {
+            "type": "Const",
+            "key": "min_scale"
+          },
+          "hi": {
+            "type": "Const",
+            "key": "max_scale"
+          }
+        }
+      },
+      "hyperparams": {
+        "lr": 0.001,
+        "decay_sign_beta": 0.9,
+        "eps": 1.0,
+        "one": 1.0,
+        "min_scale": 1.0,
+        "max_scale": 100.0
+      },
+      "weight_decay_mode": "decoupled",
+      "cautious": true,
+      "orthogonalize_grad": false,
+      "lars_trust_ratio": false,
+      "metadata": {
+        "agent_crossover": {
+          "model": "qwen2.5-coder:32b-instruct-q5_K_M",
+          "parent_a": "agent-cross(agent-278,agent-cross(agent\u2026",
+          "parent_b": "agent-cross(agent-cross(agent-cross(ran\u2026",
+          "crossover_rationale": "The child optimizer inherits the sign-based momentum mechanism (using Lerp for 'sign_ema') from Parent A to leverage adaptive step sizes based on the sign of gradients. From Parent B, it borrows the running MAX scale normalization mechanism with step-dependent bounds to allow rapid adaptation to changes in the loss landscape while stabilizing updates.",
+          "engineer_report": "Training was numerically stable as it did not diverge or time out, completing all four total steps in 0.75 seconds. The validation accuracy of 0.109375 is slightly above the random-guess baseline of 0.1, indicating some learning beyond chance, though minimal. Notably, the gradient norm mean (0.710083) decreased to a final value of 0.554944, while the update norm mean (0.018111) increased to a final value of 0.028370, suggesting that updates are adapting in size but not excessively so. Given the limited scope and single epoch of this smoke test, the results appear inconclusive regarding the full potential of the candidate optimizer.",
+          "effective_lr": 0.001,
+          "smoke_metrics": {
+            "seed": 0,
+            "val_acc": 0.109375,
+            "val_loss": 2.300971508026123,
+            "epoch_to_target_loss": null,
+            "wall_time_to_target_s": null,
+            "wall_time_s": 0.7478597145527601,
+            "diverged": false,
+            "timed_out": false,
+            "total_steps": 4,
+            "steps_per_second": 5.348596698235184,
+            "grad_norm_mean": 0.7100833505392075,
+            "grad_norm_final": 0.5549442768096924,
+            "update_norm_mean": 0.018111071083694696,
+            "update_norm_final": 0.028369778767228127
+          },
+          "reviewer_reasoning": "1. The candidate optimizer completed training numerically stable without diverging or timing out. The validation accuracy of 0.109375 is slightly above the random-guess baseline of 0.1, indicating minimal learning beyond chance. While the gradient norm mean decreased and update norm increased, these changes are not conclusive evidence of effectiveness over a longer training period. Given the limited scope and single epoch of this smoke test, the results are inconclusive regarding the full potential of the candidate optimizer.",
+          "admitted_via": "best_of_n_smoke_test"
+        }
+      }
+    },
+    "parent_ids": [
+      "1c0b1f4388ca",
+      "3bd2c933b433"
+    ],
+    "operator_applied": "crossover",
+    "created_at": "2026-09-15T11:52:47.945131+00:00",
+    "task_tier": "tier2_cifar100_islands_a100_5seed_island0",
+    "config_hash": "363fdd2074ad-tier2_cifar100_islands_a100_5seed_island0",
+    "per_seed_metrics": [
+      {
+        "seed": 0,
+        "val_acc": 0.103,
+        "val_loss": 3.9563448257446288,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 12.349880796857178,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 15.303791438059637,
+        "grad_norm_mean": 2.8538081576584506,
+        "grad_norm_final": 5.629673480987549,
+        "update_norm_mean": 0.08586195814940664,
+        "update_norm_final": 0.08431852608919144
+      },
+      {
+        "seed": 1,
+        "val_acc": 0.097,
+        "val_loss": 3.946364418029785,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 12.326792121864855,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 15.332456176068554,
+        "grad_norm_mean": 2.716335339520974,
+        "grad_norm_final": 5.005361557006836,
+        "update_norm_mean": 0.08527204258337853,
+        "update_norm_final": 0.08505096286535263
+      },
+      {
+        "seed": 2,
+        "val_acc": 0.103,
+        "val_loss": 3.8504694328308107,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 12.592418132349849,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 15.009031467471692,
+        "grad_norm_mean": 2.882489517252281,
+        "grad_norm_final": 5.059010982513428,
+        "update_norm_mean": 0.08489067430691745,
+        "update_norm_final": 0.08047202229499817
+      },
+      {
+        "seed": 3,
+        "val_acc": 0.105,
+        "val_loss": 3.929257453918457,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 12.356809752061963,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 15.29520999289172,
+        "grad_norm_mean": 3.1137467149704223,
+        "grad_norm_final": 6.760691165924072,
+        "update_norm_mean": 0.08520945293641595,
+        "update_norm_final": 0.08609015494585037
+      },
+      {
+        "seed": 4,
+        "val_acc": 0.11,
+        "val_loss": 3.842319887161255,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 12.33331525605172,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 15.324346785610734,
+        "grad_norm_mean": 2.936007886336594,
+        "grad_norm_final": 4.472628593444824,
+        "update_norm_mean": 0.08614410231353115,
+        "update_norm_final": 0.08583145588636398
+      }
+    ],
+    "optimizer_memory_bytes": 2226592,
+    "num_state_tensors": 2,
+    "program_complexity": {
+      "node_count": 16,
+      "tree_depth": 4
+    },
+    "fitness_scalar": 0.09942387739643578,
+    "pareto_rank": 0,
+    "cache_hit": false
+  },
+  {
+    "candidate_id": "5b91e33b9cb0",
+    "run_id": "16a67fce1169",
+    "generation": 8,
+    "genome": {
+      "name": "agent-cross(agent-490,agent-cross(agent\u2026",
+      "state_defs": {
+        "m": {
+          "type": "Lerp",
+          "beta_key": "decay_sign_beta",
+          "a": {
+            "type": "StateRef",
+            "name": "m"
+          },
+          "b": {
+            "type": "Sign",
+            "x": {
+              "type": "Grad"
+            }
+          }
+        },
+        "grad_max": {
+          "type": "Max",
+          "a": {
+            "type": "StateRef",
+            "name": "grad_max"
+          },
+          "b": {
+            "type": "Abs",
+            "x": {
+              "type": "Grad"
+            }
+          }
+        }
+      },
+      "direction_expr": {
+        "type": "StateRef",
+        "name": "m"
+      },
+      "scale_expr": {
+        "type": "Rsqrt",
+        "eps_key": "eps",
+        "x": {
+          "type": "Clamp",
+          "x": {
+            "type": "Add",
+            "a": {
+              "type": "Const",
+              "key": "one"
+            },
+            "b": {
+              "type": "StateRef",
+              "name": "grad_max"
+            }
+          },
+          "lo": {
+            "type": "Const",
+            "key": "min_scale"
+          },
+          "hi": {
+            "type": "Const",
+            "key": "max_scale"
+          }
+        }
+      },
+      "hyperparams": {
+        "lr": 0.001,
+        "decay_sign_beta": 0.9,
+        "eps": 1.0,
+        "one": 1.0,
+        "min_scale": 1.0,
+        "max_scale": 100.0
+      },
+      "weight_decay_mode": "decoupled",
+      "cautious": true,
+      "orthogonalize_grad": false,
+      "lars_trust_ratio": false,
+      "metadata": {
+        "agent_crossover": {
+          "model": "qwen2.5-coder:32b-instruct-q5_K_M",
+          "parent_a": "agent-490",
+          "parent_b": "agent-cross(agent-cross(agent-cross(ran\u2026",
+          "crossover_rationale": "The child optimizer inherits the momentum mechanism on the sign of gradients from Parent A to leverage adaptive step sizes based on cumulative signs. From Parent B, it adopts the running MAX scale normalization with step-dependent bounds to allow rapid adaptation to changes in the loss landscape while stabilizing updates.",
+          "engineer_report": "Training was numerically stable, as indicated by the `diverged` status being False and no timeout occurring. The validation accuracy of 0.109375 is slightly above the random-guess baseline of 0.1, suggesting some minimal learning has taken place, though it is not significant. Notably, the gradient norm decreased from a mean of 0.7100833505392075 to a final value of 0.5549442768096924, while the update norm increased from 0.018111071083694696 to 0.028369778767228127, indicating that the updates are scaling with the gradients but not excessively so. Given the limited scope of this smoke test on a small task and minimal training, the results appear inconclusive regarding the full potential of this candidate optimizer.",
+          "effective_lr": 0.001,
+          "smoke_metrics": {
+            "seed": 0,
+            "val_acc": 0.109375,
+            "val_loss": 2.300971508026123,
+            "epoch_to_target_loss": null,
+            "wall_time_to_target_s": null,
+            "wall_time_s": 0.3487659962847829,
+            "diverged": false,
+            "timed_out": false,
+            "total_steps": 4,
+            "steps_per_second": 11.469007995647095,
+            "grad_norm_mean": 0.7100833505392075,
+            "grad_norm_final": 0.5549442768096924,
+            "update_norm_mean": 0.018111071083694696,
+            "update_norm_final": 0.028369778767228127
+          },
+          "reviewer_reasoning": "1. The candidate optimizer trained numerically stably (`diverged: False`, `timed_out: False`) and showed a validation accuracy of 0.109375, which is slightly above the random-guess baseline of 0.1. While there is some minimal learning signal indicated by the increase in update norm with respect to gradients, the improvement is not significant enough to strongly justify further evaluation given the inconclusive nature of this single smoke test run.",
+          "admitted_via": "best_of_n_smoke_test"
+        }
+      }
+    },
+    "parent_ids": [
+      "e2ccd7d32d80",
+      "03636c5b73c7"
+    ],
+    "operator_applied": "crossover",
+    "created_at": "2026-09-15T14:25:48.958658+00:00",
+    "task_tier": "tier2_cifar100_islands_a100_5seed_island0",
+    "config_hash": "363fdd2074ad-tier2_cifar100_islands_a100_5seed_island0",
+    "per_seed_metrics": [
+      {
+        "seed": 0,
+        "val_acc": 0.103,
+        "val_loss": 3.9563448257446288,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 12.531960731372237,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 15.081438894622572,
+        "grad_norm_mean": 2.8538081576584506,
+        "grad_norm_final": 5.629673480987549,
+        "update_norm_mean": 0.08586195814940664,
+        "update_norm_final": 0.08431852608919144
+      },
+      {
+        "seed": 1,
+        "val_acc": 0.097,
+        "val_loss": 3.946364418029785,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 12.43300861865282,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 15.201469394660414,
+        "grad_norm_mean": 2.716335339520974,
+        "grad_norm_final": 5.005361557006836,
+        "update_norm_mean": 0.08527204258337853,
+        "update_norm_final": 0.08505096286535263
+      },
+      {
+        "seed": 2,
+        "val_acc": 0.103,
+        "val_loss": 3.8504694328308107,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 12.778636186383665,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 14.790310737650534,
+        "grad_norm_mean": 2.882489517252281,
+        "grad_norm_final": 5.059010982513428,
+        "update_norm_mean": 0.08489067430691745,
+        "update_norm_final": 0.08047202229499817
+      },
+      {
+        "seed": 3,
+        "val_acc": 0.105,
+        "val_loss": 3.929257453918457,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 12.590813182294369,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 15.010944667638961,
+        "grad_norm_mean": 3.1137467149704223,
+        "grad_norm_final": 6.760691165924072,
+        "update_norm_mean": 0.08520945293641595,
+        "update_norm_final": 0.08609015494585037
+      },
+      {
+        "seed": 4,
+        "val_acc": 0.11,
+        "val_loss": 3.842319887161255,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 12.573079231195152,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 15.032117154807299,
+        "grad_norm_mean": 2.936007886336594,
+        "grad_norm_final": 4.472628593444824,
+        "update_norm_mean": 0.08614410231353115,
+        "update_norm_final": 0.08583145588636398
+      }
+    ],
+    "optimizer_memory_bytes": 2226592,
+    "num_state_tensors": 2,
+    "program_complexity": {
+      "node_count": 16,
+      "tree_depth": 4
+    },
+    "fitness_scalar": 0.09942387739643578,
+    "pareto_rank": 0,
+    "cache_hit": false
+  },
+  {
+    "candidate_id": "e50f8d3bdcd4",
+    "run_id": "16a67fce1169",
+    "generation": 10,
+    "genome": {
+      "name": "agent-cross(agent-490,agent-cross(agent\u2026",
+      "state_defs": {
+        "m": {
+          "type": "Lerp",
+          "beta_key": "decay_sign_beta",
+          "a": {
+            "type": "StateRef",
+            "name": "m"
+          },
+          "b": {
+            "type": "Sign",
+            "x": {
+              "type": "Grad"
+            }
+          }
+        },
+        "grad_max": {
+          "type": "Max",
+          "a": {
+            "type": "StateRef",
+            "name": "grad_max"
+          },
+          "b": {
+            "type": "Abs",
+            "x": {
+              "type": "Grad"
+            }
+          }
+        }
+      },
+      "direction_expr": {
+        "type": "StateRef",
+        "name": "m"
+      },
+      "scale_expr": {
+        "type": "Rsqrt",
+        "eps_key": "eps",
+        "x": {
+          "type": "Clamp",
+          "x": {
+            "type": "Add",
+            "a": {
+              "type": "Const",
+              "key": "one"
+            },
+            "b": {
+              "type": "StateRef",
+              "name": "grad_max"
+            }
+          },
+          "lo": {
+            "type": "Const",
+            "key": "min_scale"
+          },
+          "hi": {
+            "type": "Const",
+            "key": "max_scale"
+          }
+        }
+      },
+      "hyperparams": {
+        "lr": 0.001,
+        "decay_sign_beta": 0.9,
+        "eps": 1.0,
+        "one": 1.0,
+        "min_scale": 1.0,
+        "max_scale": 100.0
+      },
+      "weight_decay_mode": "none",
+      "cautious": true,
+      "orthogonalize_grad": false,
+      "lars_trust_ratio": false,
+      "metadata": {
+        "agent_crossover": {
+          "model": "qwen2.5-coder:32b-instruct-q5_K_M",
+          "parent_a": "agent-490",
+          "parent_b": "agent-cross(agent-cross(agent-cross(ran\u2026",
+          "crossover_rationale": "The child optimizer inherits the momentum mechanism on the sign of gradients from Parent A to leverage adaptive step sizes based on cumulative signs. From Parent B, it adopts the running MAX scale normalization with step-dependent bounds to allow rapid adaptation to changes in the loss landscape while stabilizing updates.",
+          "engineer_report": "Training was numerically stable, as indicated by the `diverged` status being False and no timeout occurring. The validation accuracy of 0.109375 is slightly above the random-guess baseline of 0.1, suggesting some minimal learning has taken place, though it is not significant. Notably, the gradient norm decreased from a mean of 0.7100833505392075 to a final value of 0.5549442768096924, while the update norm increased from 0.018111071083694696 to 0.028369778767228127, indicating that the updates are scaling with the gradients but not excessively so. Given the limited scope of this smoke test on a small task and minimal training, the results appear inconclusive regarding the full potential of this candidate optimizer.",
+          "effective_lr": 0.001,
+          "smoke_metrics": {
+            "seed": 0,
+            "val_acc": 0.109375,
+            "val_loss": 2.300971508026123,
+            "epoch_to_target_loss": null,
+            "wall_time_to_target_s": null,
+            "wall_time_s": 0.3487659962847829,
+            "diverged": false,
+            "timed_out": false,
+            "total_steps": 4,
+            "steps_per_second": 11.469007995647095,
+            "grad_norm_mean": 0.7100833505392075,
+            "grad_norm_final": 0.5549442768096924,
+            "update_norm_mean": 0.018111071083694696,
+            "update_norm_final": 0.028369778767228127
+          },
+          "reviewer_reasoning": "1. The candidate optimizer trained numerically stably (`diverged: False`, `timed_out: False`) and showed a validation accuracy of 0.109375, which is slightly above the random-guess baseline of 0.1. While there is some minimal learning signal indicated by the increase in update norm with respect to gradients, the improvement is not significant enough to strongly justify further evaluation given the inconclusive nature of this single smoke test run.",
+          "admitted_via": "best_of_n_smoke_test"
+        }
+      }
+    },
+    "parent_ids": [
+      "9bee8f267abb"
+    ],
+    "operator_applied": "mutation",
+    "created_at": "2026-09-15T20:34:06.337078+00:00",
+    "task_tier": "tier2_cifar100_islands_a100_5seed_island0",
+    "config_hash": "363fdd2074ad-tier2_cifar100_islands_a100_5seed_island0",
+    "per_seed_metrics": [
+      {
+        "seed": 0,
+        "val_acc": 0.103,
+        "val_loss": 3.9563448257446288,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 12.269621824845672,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 15.403897748281029,
+        "grad_norm_mean": 2.8538081576584506,
+        "grad_norm_final": 5.629673480987549,
+        "update_norm_mean": 0.08586195814940664,
+        "update_norm_final": 0.08431852608919144
+      },
+      {
+        "seed": 1,
+        "val_acc": 0.097,
+        "val_loss": 3.946364418029785,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 12.437531450763345,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 15.195941473450526,
+        "grad_norm_mean": 2.716335339520974,
+        "grad_norm_final": 5.005361557006836,
+        "update_norm_mean": 0.08527204258337853,
+        "update_norm_final": 0.08505096286535263
+      },
+      {
+        "seed": 2,
+        "val_acc": 0.103,
+        "val_loss": 3.8504694328308107,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 12.260774970985949,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 15.41501254588327,
+        "grad_norm_mean": 2.882489517252281,
+        "grad_norm_final": 5.059010982513428,
+        "update_norm_mean": 0.08489067430691745,
+        "update_norm_final": 0.08047202229499817
+      },
+      {
+        "seed": 3,
+        "val_acc": 0.105,
+        "val_loss": 3.929257453918457,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 12.20302711147815,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 15.487960345693805,
+        "grad_norm_mean": 3.1137467149704223,
+        "grad_norm_final": 6.760691165924072,
+        "update_norm_mean": 0.08520945293641595,
+        "update_norm_final": 0.08609015494585037
+      },
+      {
+        "seed": 4,
+        "val_acc": 0.11,
+        "val_loss": 3.842319887161255,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 12.443551962263882,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 15.188589284888945,
+        "grad_norm_mean": 2.936007886336594,
+        "grad_norm_final": 4.472628593444824,
+        "update_norm_mean": 0.08614410231353115,
+        "update_norm_final": 0.08583145588636398
+      }
+    ],
+    "optimizer_memory_bytes": 2226592,
+    "num_state_tensors": 2,
+    "program_complexity": {
+      "node_count": 16,
+      "tree_depth": 4
+    },
+    "fitness_scalar": 0.09942387739643578,
+    "pareto_rank": 0,
+    "cache_hit": false
+  },
+  {
+    "candidate_id": "d20f0b4780c3",
+    "run_id": "16a67fce1169",
+    "generation": 11,
+    "genome": {
+      "name": "agent-cross(agent-691,agent-cross(agent\u2026",
+      "state_defs": {
+        "sign_moving_avg": {
+          "type": "Lerp",
+          "beta_key": "decay_sign_beta",
+          "a": {
+            "type": "StateRef",
+            "name": "sign_moving_avg"
+          },
+          "b": {
+            "type": "Sign",
+            "x": {
+              "type": "Grad"
+            }
+          }
+        },
+        "grad_max": {
+          "type": "Max",
+          "a": {
+            "type": "StateRef",
+            "name": "grad_max"
+          },
+          "b": {
+            "type": "Abs",
+            "x": {
+              "type": "Grad"
+            }
+          }
+        }
+      },
+      "direction_expr": {
+        "type": "StateRef",
+        "name": "sign_moving_avg"
+      },
+      "scale_expr": {
+        "type": "Rsqrt",
+        "eps_key": "epsilon",
+        "x": {
+          "type": "Add",
+          "a": {
+            "type": "Const",
+            "key": "one"
+          },
+          "b": {
+            "type": "StateRef",
+            "name": "grad_max"
+          }
+        }
+      },
+      "hyperparams": {
+        "lr": 0.001,
+        "decay_sign_beta": 0.9,
+        "epsilon": 1.0,
+        "one": 1.0
+      },
+      "weight_decay_mode": "decoupled",
+      "cautious": true,
+      "orthogonalize_grad": false,
+      "lars_trust_ratio": false,
+      "metadata": {
+        "agent_crossover": {
+          "model": "qwen2.5-coder:32b-instruct-q5_K_M",
+          "parent_a": "agent-691",
+          "parent_b": "agent-cross(agent-278,agent-cross(agent\u2026",
+          "crossover_rationale": "The child optimizer inherits the sign-based momentum mechanism (using Lerp for 'sign_moving_avg') from Parent A to leverage adaptive step sizes. From Parent B, it borrows the running MAX scale normalization mechanism with an added constant to allow rapid adaptation to changes in the loss landscape while stabilizing updates.",
+          "engineer_report": "Training was numerically stable as it did not diverge or time out, completing all four total steps within 0.62 seconds. The validation accuracy of 0.109375 is slightly above the random-guess baseline of 0.1, indicating minimal learning beyond chance, while the validation loss of 2.300971508026123 suggests room for improvement. Notably, the gradient norm mean (0.7100833505392075) and final values (0.5549442768096924) are relatively consistent, while the update norms show a slight increase from mean (0.018111071083694696) to final (0.028369778767228127), suggesting some adaptation but not aggressive stepping. This smoke test alone looks inconclusive for determining the optimizer's full potential, as only one epoch on a small task provides limited insights.",
+          "effective_lr": 0.001,
+          "smoke_metrics": {
+            "seed": 0,
+            "val_acc": 0.109375,
+            "val_loss": 2.300971508026123,
+            "epoch_to_target_loss": null,
+            "wall_time_to_target_s": null,
+            "wall_time_s": 0.621663966216147,
+            "diverged": false,
+            "timed_out": false,
+            "total_steps": 4,
+            "steps_per_second": 6.434344303959924,
+            "grad_norm_mean": 0.7100833505392075,
+            "grad_norm_final": 0.5549442768096924,
+            "update_norm_mean": 0.018111071083694696,
+            "update_norm_final": 0.028369778767228127
+          },
+          "reviewer_reasoning": "1. The candidate optimizer completed training without divergence or timeout, achieving a validation accuracy of 0.109375, which is slightly above the random-guess baseline of 0.1. However, the validation loss of 2.300971508026123 indicates that there was minimal learning beyond chance. The gradient and update norms suggest some adaptation but not aggressive stepping. Given the limited insights from a single epoch on a small task, this smoke test is inconclusive for determining full potential. However, the underlying mechanism of sign-based momentum and running MAX scale normalization with added constant is sufficiently novel to warrant further evaluation.",
+          "admitted_via": "reviewer_accept"
+        }
+      }
+    },
+    "parent_ids": [
+      "1ffc0f3f71a5",
+      "880516d24504"
+    ],
+    "operator_applied": "crossover",
+    "created_at": "2026-09-15T23:11:38.663509+00:00",
+    "task_tier": "tier2_cifar100_islands_a100_5seed_island0",
+    "config_hash": "363fdd2074ad-tier2_cifar100_islands_a100_5seed_island0",
+    "per_seed_metrics": [
+      {
+        "seed": 0,
+        "val_acc": 0.103,
+        "val_loss": 3.9563448257446288,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.649849637411535,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.22338535538332,
+        "grad_norm_mean": 2.8538081576584506,
+        "grad_norm_final": 5.629673480987549,
+        "update_norm_mean": 0.08586195814940664,
+        "update_norm_final": 0.08431852608919144
+      },
+      {
+        "seed": 1,
+        "val_acc": 0.097,
+        "val_loss": 3.946364418029785,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.621955449692905,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.262323566641626,
+        "grad_norm_mean": 2.716335339520974,
+        "grad_norm_final": 5.005361557006836,
+        "update_norm_mean": 0.08527204258337853,
+        "update_norm_final": 0.08505096286535263
+      },
+      {
+        "seed": 2,
+        "val_acc": 0.103,
+        "val_loss": 3.8504694328308107,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.405719964765012,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.570633031835435,
+        "grad_norm_mean": 2.882489517252281,
+        "grad_norm_final": 5.059010982513428,
+        "update_norm_mean": 0.08489067430691745,
+        "update_norm_final": 0.08047202229499817
+      },
+      {
+        "seed": 3,
+        "val_acc": 0.105,
+        "val_loss": 3.929257453918457,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.494464873336256,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.442696731226164,
+        "grad_norm_mean": 3.1137467149704223,
+        "grad_norm_final": 6.760691165924072,
+        "update_norm_mean": 0.08520945293641595,
+        "update_norm_final": 0.08609015494585037
+      },
+      {
+        "seed": 4,
+        "val_acc": 0.11,
+        "val_loss": 3.842319887161255,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.661144972778857,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.207670896913754,
+        "grad_norm_mean": 2.936007886336594,
+        "grad_norm_final": 4.472628593444824,
+        "update_norm_mean": 0.08614410231353115,
+        "update_norm_final": 0.08583145588636398
+      }
+    ],
+    "optimizer_memory_bytes": 2226592,
+    "num_state_tensors": 2,
+    "program_complexity": {
+      "node_count": 13,
+      "tree_depth": 3
+    },
+    "fitness_scalar": 0.09942387739643578,
+    "pareto_rank": 1,
+    "cache_hit": false
+  },
+  {
+    "candidate_id": "8713d79ce6be",
+    "run_id": "16a67fce1169",
+    "generation": 3,
+    "genome": {
+      "name": "agent-cross(agent-cross(random-4-1,agen\u2026",
+      "state_defs": {
+        "m": {
+          "type": "Lerp",
+          "beta_key": "beta1",
+          "a": {
+            "type": "StateRef",
+            "name": "m"
+          },
+          "b": {
+            "type": "Grad"
+          }
+        },
+        "grad_max": {
+          "type": "Max",
+          "a": {
+            "type": "StateRef",
+            "name": "grad_max"
+          },
+          "b": {
+            "type": "Abs",
+            "x": {
+              "type": "Grad"
+            }
+          }
+        }
+      },
+      "direction_expr": {
+        "type": "Sign",
+        "x": {
+          "type": "StateRef",
+          "name": "m"
+        }
+      },
+      "scale_expr": {
+        "type": "Rsqrt",
+        "eps_key": "eps",
+        "x": {
+          "type": "Add",
+          "a": {
+            "type": "Const",
+            "key": "one"
+          },
+          "b": {
+            "type": "StateRef",
+            "name": "grad_max"
+          }
+        }
+      },
+      "hyperparams": {
+        "lr": 0.001,
+        "beta1": 0.9,
+        "eps": 1.0,
+        "one": 1.0
+      },
+      "weight_decay_mode": "decoupled",
+      "cautious": true,
+      "orthogonalize_grad": false,
+      "lars_trust_ratio": false,
+      "metadata": {
+        "agent_crossover": {
+          "model": "qwen2.5-coder:32b-instruct-q5_K_M",
+          "parent_a": "agent-cross(random-4-1,agent-22)",
+          "parent_b": "agent-cross(agent-52,agent-32)",
+          "crossover_rationale": "The child optimizer inherits the momentum mechanism (using Lerp for 'm') from Parent A to leverage adaptive step size. From Parent B, it borrows the running MAX scale normalization mechanism to allow rapid adaptation to changes in the loss landscape while stabilizing updates.",
+          "engineer_report": "Training was numerically stable, as it did not diverge or time out, completing all four total steps in 1.64 seconds. The validation accuracy of 0.1640625 exceeded the random-guess baseline of 0.1, indicating that the model learned something meaningful. However, the validation loss of 2.30172061920166 suggests there is still significant room for improvement. Notably, both the gradient norm and update norm increased over the course of training (grad_norm_final: 0.8796187043190002, update_norm_final: 0.1772480010986328), indicating that the updates were not stagnating but also did not grow excessively large. This smoke test alone looks inconclusive, as a single epoch on a small task does not provide sufficient evidence to fully evaluate the optimizer's performance or potential.",
+          "effective_lr": 0.001,
+          "smoke_metrics": {
+            "seed": 0,
+            "val_acc": 0.1640625,
+            "val_loss": 2.30172061920166,
+            "epoch_to_target_loss": null,
+            "wall_time_to_target_s": null,
+            "wall_time_s": 1.6449246844276786,
+            "diverged": false,
+            "timed_out": false,
+            "total_steps": 4,
+            "steps_per_second": 2.43172227754107,
+            "grad_norm_mean": 0.8145925551652908,
+            "grad_norm_final": 0.8796187043190002,
+            "update_norm_mean": 0.13609497621655464,
+            "update_norm_final": 0.1772480010986328
+          },
+          "reviewer_reasoning": "1. The candidate optimizer completed training numerically stable without diverging or timing out. The validation accuracy of 0.1640625 is above the random-guess baseline of 0.1, indicating some learning signal. However, the validation loss of 2.30172061920166 suggests room for improvement. While the smoke test is inconclusive, the genome introduces a unique mechanism combining momentum with running MAX scale normalization, which justifies further evaluation despite the modest performance in this single trial.",
+          "admitted_via": "reviewer_accept"
+        }
+      }
+    },
+    "parent_ids": [
+      "f203eeb467b3",
+      "d8f06e6e69f3"
+    ],
+    "operator_applied": "crossover",
+    "created_at": "2026-09-15T01:52:06.256325+00:00",
+    "task_tier": "tier2_cifar100_islands_a100_5seed_island0",
+    "config_hash": "363fdd2074ad-tier2_cifar100_islands_a100_5seed_island0",
+    "per_seed_metrics": [
+      {
+        "seed": 0,
+        "val_acc": 0.101,
+        "val_loss": 3.9125486907958984,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.407740824855864,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.567697574983082,
+        "grad_norm_mean": 1.881886125241638,
+        "grad_norm_final": 3.0410854816436768,
+        "update_norm_mean": 0.3781873675250502,
+        "update_norm_final": 0.3915870785713196
+      },
+      {
+        "seed": 1,
+        "val_acc": 0.099,
+        "val_loss": 3.94139023399353,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.401601038873196,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.576619314744818,
+        "grad_norm_mean": 1.88438430728105,
+        "grad_norm_final": 3.2747132778167725,
+        "update_norm_mean": 0.37838030413345053,
+        "update_norm_final": 0.3897160291671753
+      },
+      {
+        "seed": 2,
+        "val_acc": 0.103,
+        "val_loss": 3.8286091899871826,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.60265957005322,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.289368731270386,
+        "grad_norm_mean": 2.068399409137706,
+        "grad_norm_final": 2.680016040802002,
+        "update_norm_mean": 0.3790377775828044,
+        "update_norm_final": 0.37416011095046997
+      },
+      {
+        "seed": 3,
+        "val_acc": 0.1,
+        "val_loss": 3.9312070121765137,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.3986223526299,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.580951114359337,
+        "grad_norm_mean": 1.9708437755625083,
+        "grad_norm_final": 3.8902082443237305,
+        "update_norm_mean": 0.37875135503118,
+        "update_norm_final": 0.3955288231372833
+      },
+      {
+        "seed": 4,
+        "val_acc": 0.096,
+        "val_loss": 3.9136047325134276,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.43390638101846,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.52978375909748,
+        "grad_norm_mean": 1.909398326798091,
+        "grad_norm_final": 2.4560153484344482,
+        "update_norm_mean": 0.3780971215200172,
+        "update_norm_final": 0.38730618357658386
+      }
+    ],
+    "optimizer_memory_bytes": 2226592,
+    "num_state_tensors": 2,
+    "program_complexity": {
+      "node_count": 13,
+      "tree_depth": 3
+    },
+    "fitness_scalar": 0.09748483261944196,
+    "pareto_rank": 0,
+    "cache_hit": false
+  },
+  {
+    "candidate_id": "dfe702579b56",
+    "run_id": "16a67fce1169",
+    "generation": 4,
+    "genome": {
+      "name": "agent-cross(agent-cross(agent-cross(ran\u2026",
+      "state_defs": {
+        "m": {
+          "type": "Lerp",
+          "beta_key": "beta1",
+          "a": {
+            "type": "StateRef",
+            "name": "m"
+          },
+          "b": {
+            "type": "Grad"
+          }
+        },
+        "grad_max": {
+          "type": "Max",
+          "a": {
+            "type": "StateRef",
+            "name": "grad_max"
+          },
+          "b": {
+            "type": "Abs",
+            "x": {
+              "type": "Grad"
+            }
+          }
+        }
+      },
+      "direction_expr": {
+        "type": "Sign",
+        "x": {
+          "type": "StateRef",
+          "name": "m"
+        }
+      },
+      "scale_expr": {
+        "type": "Rsqrt",
+        "eps_key": "eps",
+        "x": {
+          "type": "Clamp",
+          "x": {
+            "type": "Add",
+            "a": {
+              "type": "Const",
+              "key": "one"
+            },
+            "b": {
+              "type": "StateRef",
+              "name": "grad_max"
+            }
+          },
+          "lo": {
+            "type": "Const",
+            "key": "min_scale"
+          },
+          "hi": {
+            "type": "Const",
+            "key": "max_scale"
+          }
+        }
+      },
+      "hyperparams": {
+        "lr": 0.001,
+        "beta1": 0.9,
+        "eps": 1.0,
+        "one": 1.0,
+        "min_scale": 1.0,
+        "max_scale": 100.0
+      },
+      "weight_decay_mode": "decoupled",
+      "cautious": true,
+      "orthogonalize_grad": false,
+      "lars_trust_ratio": false,
+      "metadata": {
+        "agent_crossover": {
+          "model": "qwen2.5-coder:32b-instruct-q5_K_M",
+          "parent_a": "agent-cross(agent-cross(random-4-1,agen\u2026",
+          "parent_b": "agent-52",
+          "crossover_rationale": "The child optimizer inherits the momentum mechanism (using Lerp for 'm') from Parent A to leverage adaptive step sizes. From Parent B, it borrows the running MAX scale normalization mechanism with step-dependent bounds to allow rapid adaptation to changes in the loss landscape while stabilizing updates.",
+          "engineer_report": "Training was numerically stable, as it did not diverge and did not time out, completing all 4 total steps in 13.40 seconds. The validation accuracy of 0.1640625 indicates that the optimizer learned slightly better than the random-guess baseline accuracy of 0.1, but the validation loss of 2.30172061920166 suggests there is still significant room for improvement. Notably, both the gradient norm mean (0.8145925551652908) and final (0.8796187043190002) values are relatively high compared to the update norm mean (0.13609497621655464) and final (0.1772480010986328), which suggests that while the optimizer is receiving substantial gradients, the updates are not as large, potentially indicating a cautious adaptation strategy as specified by the flags. This smoke test alone looks inconclusive, as it provides a glimpse of learning but does not offer sufficient data to determine the full potential or stability of the candidate optimizer.",
+          "effective_lr": 0.001,
+          "smoke_metrics": {
+            "seed": 0,
+            "val_acc": 0.1640625,
+            "val_loss": 2.30172061920166,
+            "epoch_to_target_loss": null,
+            "wall_time_to_target_s": null,
+            "wall_time_s": 13.39787864126265,
+            "diverged": false,
+            "timed_out": false,
+            "total_steps": 4,
+            "steps_per_second": 0.2985547269909462,
+            "grad_norm_mean": 0.8145925551652908,
+            "grad_norm_final": 0.8796187043190002,
+            "update_norm_mean": 0.13609497621655464,
+            "update_norm_final": 0.1772480010986328
+          },
+          "reviewer_reasoning": "1. The candidate optimizer completed training without divergence or timeout, and achieved a validation accuracy of 0.1640625, which is above the random-guess baseline of 0.1. However, the validation loss of 2.30172061920166 indicates significant room for improvement. The high gradient norms compared to the lower update norms suggest a cautious adaptation strategy, aligning with the \"cautious\" flag in the genome. Despite some learning signal, the performance is marginal and inconclusive from this single smoke test.",
+          "admitted_via": "best_of_n_smoke_test"
+        }
+      }
+    },
+    "parent_ids": [
+      "8713d79ce6be",
+      "16bf14e6d5b3"
+    ],
+    "operator_applied": "crossover",
+    "created_at": "2026-09-15T04:30:39.239732+00:00",
+    "task_tier": "tier2_cifar100_islands_a100_5seed_island0",
+    "config_hash": "363fdd2074ad-tier2_cifar100_islands_a100_5seed_island0",
+    "per_seed_metrics": [
+      {
+        "seed": 0,
+        "val_acc": 0.101,
+        "val_loss": 3.9125486907958984,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 12.339596177451313,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 15.3165466099586,
+        "grad_norm_mean": 1.881886125241638,
+        "grad_norm_final": 3.0410854816436768,
+        "update_norm_mean": 0.3781873675250502,
+        "update_norm_final": 0.3915870785713196
+      },
+      {
+        "seed": 1,
+        "val_acc": 0.099,
+        "val_loss": 3.94139023399353,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 12.354875835590065,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 15.297604161715432,
+        "grad_norm_mean": 1.88438430728105,
+        "grad_norm_final": 3.2747132778167725,
+        "update_norm_mean": 0.37838030413345053,
+        "update_norm_final": 0.3897160291671753
+      },
+      {
+        "seed": 2,
+        "val_acc": 0.103,
+        "val_loss": 3.8286091899871826,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 12.581466221250594,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 15.022096524868582,
+        "grad_norm_mean": 2.068399409137706,
+        "grad_norm_final": 2.680016040802002,
+        "update_norm_mean": 0.3790377775828044,
+        "update_norm_final": 0.37416011095046997
+      },
+      {
+        "seed": 3,
+        "val_acc": 0.1,
+        "val_loss": 3.9312070121765137,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 12.35293457377702,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 15.300008177911977,
+        "grad_norm_mean": 1.9708437755625083,
+        "grad_norm_final": 3.8902082443237305,
+        "update_norm_mean": 0.37875135503118,
+        "update_norm_final": 0.3955288231372833
+      },
+      {
+        "seed": 4,
+        "val_acc": 0.096,
+        "val_loss": 3.9136047325134276,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 12.443516345694661,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 15.188632758568458,
+        "grad_norm_mean": 1.909398326798091,
+        "grad_norm_final": 2.4560153484344482,
+        "update_norm_mean": 0.3780971215200172,
+        "update_norm_final": 0.38730618357658386
+      }
+    ],
+    "optimizer_memory_bytes": 2226592,
+    "num_state_tensors": 2,
+    "program_complexity": {
+      "node_count": 16,
+      "tree_depth": 4
+    },
+    "fitness_scalar": 0.09748483261944196,
+    "pareto_rank": 0,
+    "cache_hit": false
+  },
+  {
+    "candidate_id": "714be9f45be7",
+    "run_id": "16a67fce1169",
+    "generation": 4,
+    "genome": {
+      "name": "agent-cross(agent-cross(agent-cross(ran\u2026",
+      "state_defs": {
+        "m": {
+          "type": "Lerp",
+          "beta_key": "beta1",
+          "a": {
+            "type": "StateRef",
+            "name": "m"
+          },
+          "b": {
+            "type": "Grad"
+          }
+        },
+        "grad_max": {
+          "type": "Max",
+          "a": {
+            "type": "StateRef",
+            "name": "grad_max"
+          },
+          "b": {
+            "type": "Abs",
+            "x": {
+              "type": "Grad"
+            }
+          }
+        }
+      },
+      "direction_expr": {
+        "type": "Sign",
+        "x": {
+          "type": "StateRef",
+          "name": "m"
+        }
+      },
+      "scale_expr": {
+        "type": "Rsqrt",
+        "eps_key": "eps",
+        "x": {
+          "type": "Add",
+          "a": {
+            "type": "Const",
+            "key": "one"
+          },
+          "b": {
+            "type": "StateRef",
+            "name": "grad_max"
+          }
+        }
+      },
+      "hyperparams": {
+        "lr": 0.001,
+        "beta1": 0.9,
+        "eps": 1.0,
+        "one": 1.0
+      },
+      "weight_decay_mode": "none",
+      "cautious": true,
+      "orthogonalize_grad": false,
+      "lars_trust_ratio": false,
+      "metadata": {
+        "agent_crossover": {
+          "model": "qwen2.5-coder:32b-instruct-q5_K_M",
+          "parent_a": "agent-cross(agent-cross(random-4-1,agen\u2026",
+          "parent_b": "agent-52",
+          "crossover_rationale": "The child optimizer inherits the momentum mechanism (using Lerp for 'm') from Parent A to leverage adaptive step sizes. From Parent B, it borrows the running MAX scale normalization mechanism to allow rapid adaptation to changes in the loss landscape while stabilizing updates. The combination of these mechanisms creates a coherent design that balances directionality with adaptive scaling.",
+          "engineer_report": "Training was numerically stable, as it did not diverge or time out, completing all 4 steps in 7.62 seconds. The validation accuracy of 0.1640625 is slightly above the random-guess baseline of 0.1, indicating minimal learning beyond chance. Notably, both gradient and update norms increased over training; the mean and final gradient norms were 0.8145925551652908 and 0.8796187043190002, respectively, while the mean and final update norms were 0.13609497621655464 and 0.1772480010986328. This suggests that updates are growing in magnitude but without significant improvements in validation performance. Given the limited scope of this smoke test, it is inconclusive whether this candidate optimizer shows promise for further evaluation.",
+          "effective_lr": 0.001,
+          "smoke_metrics": {
+            "seed": 0,
+            "val_acc": 0.1640625,
+            "val_loss": 2.30172061920166,
+            "epoch_to_target_loss": null,
+            "wall_time_to_target_s": null,
+            "wall_time_s": 7.622117076069117,
+            "diverged": false,
+            "timed_out": false,
+            "total_steps": 4,
+            "steps_per_second": 0.5247885804009301,
+            "grad_norm_mean": 0.8145925551652908,
+            "grad_norm_final": 0.8796187043190002,
+            "update_norm_mean": 0.13609497621655464,
+            "update_norm_final": 0.1772480010986328
+          },
+          "reviewer_reasoning": "1. The candidate optimizer completed training without divergence or timeout, and achieved a validation accuracy of 0.1640625, which is above the random-guess baseline of 0.1. However, the minimal improvement in validation performance, coupled with increasing gradient and update norms, suggests that the learning signal is weak. The genome introduces mechanisms from both parents but does not exhibit a clear or novel mechanism distinct from known optimizers like sgd_momentum or signsgd.",
+          "admitted_via": "best_of_n_smoke_test"
+        }
+      }
+    },
+    "parent_ids": [
+      "8713d79ce6be",
+      "16bf14e6d5b3"
+    ],
+    "operator_applied": "crossover",
+    "created_at": "2026-09-15T04:30:39.244570+00:00",
+    "task_tier": "tier2_cifar100_islands_a100_5seed_island0",
+    "config_hash": "363fdd2074ad-tier2_cifar100_islands_a100_5seed_island0",
+    "per_seed_metrics": [
+      {
+        "seed": 0,
+        "val_acc": 0.101,
+        "val_loss": 3.9125486907958984,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.317564954049885,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.699705348929154,
+        "grad_norm_mean": 1.881886125241638,
+        "grad_norm_final": 3.0410854816436768,
+        "update_norm_mean": 0.3781873675250502,
+        "update_norm_final": 0.3915870785713196
+      },
+      {
+        "seed": 1,
+        "val_acc": 0.099,
+        "val_loss": 3.94139023399353,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.492500227876008,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.44550761387543,
+        "grad_norm_mean": 1.88438430728105,
+        "grad_norm_final": 3.2747132778167725,
+        "update_norm_mean": 0.37838030413345053,
+        "update_norm_final": 0.3897160291671753
+      },
+      {
+        "seed": 2,
+        "val_acc": 0.103,
+        "val_loss": 3.8286091899871826,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.310859456658363,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.70960555422173,
+        "grad_norm_mean": 2.068399409137706,
+        "grad_norm_final": 2.680016040802002,
+        "update_norm_mean": 0.3790377775828044,
+        "update_norm_final": 0.37416011095046997
+      },
+      {
+        "seed": 3,
+        "val_acc": 0.1,
+        "val_loss": 3.9312070121765137,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.311425178311765,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.708769851776392,
+        "grad_norm_mean": 1.9708437755625083,
+        "grad_norm_final": 3.8902082443237305,
+        "update_norm_mean": 0.37875135503118,
+        "update_norm_final": 0.3955288231372833
+      },
+      {
+        "seed": 4,
+        "val_acc": 0.096,
+        "val_loss": 3.9136047325134276,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.419715724885464,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.55032441728278,
+        "grad_norm_mean": 1.909398326798091,
+        "grad_norm_final": 2.4560153484344482,
+        "update_norm_mean": 0.3780971215200172,
+        "update_norm_final": 0.38730618357658386
+      }
+    ],
+    "optimizer_memory_bytes": 2226592,
+    "num_state_tensors": 2,
+    "program_complexity": {
+      "node_count": 13,
+      "tree_depth": 3
+    },
+    "fitness_scalar": 0.09748483261944196,
+    "pareto_rank": 0,
+    "cache_hit": false
+  },
+  {
+    "candidate_id": "f061fc18b7dc",
+    "run_id": "16a67fce1169",
+    "generation": 5,
+    "genome": {
+      "name": "agent-cross(agent-cross(agent-cross(ran\u2026",
+      "state_defs": {
+        "m": {
+          "type": "Lerp",
+          "beta_key": "beta1",
+          "a": {
+            "type": "StateRef",
+            "name": "m"
+          },
+          "b": {
+            "type": "Grad"
+          }
+        },
+        "grad_max": {
+          "type": "Max",
+          "a": {
+            "type": "StateRef",
+            "name": "grad_max"
+          },
+          "b": {
+            "type": "Abs",
+            "x": {
+              "type": "Grad"
+            }
+          }
+        }
+      },
+      "direction_expr": {
+        "type": "Sign",
+        "x": {
+          "type": "StateRef",
+          "name": "m"
+        }
+      },
+      "scale_expr": {
+        "type": "Rsqrt",
+        "eps_key": "eps",
+        "x": {
+          "type": "Add",
+          "a": {
+            "type": "Const",
+            "key": "one"
+          },
+          "b": {
+            "type": "StateRef",
+            "name": "grad_max"
+          }
+        }
+      },
+      "hyperparams": {
+        "lr": 0.001,
+        "beta1": 0.9,
+        "eps": 1.0,
+        "one": 1.0
+      },
+      "weight_decay_mode": "coupled",
+      "cautious": true,
+      "orthogonalize_grad": false,
+      "lars_trust_ratio": false,
+      "metadata": {
+        "agent_crossover": {
+          "model": "qwen2.5-coder:32b-instruct-q5_K_M",
+          "parent_a": "agent-cross(agent-cross(random-4-1,agen\u2026",
+          "parent_b": "agent-52",
+          "crossover_rationale": "The child optimizer inherits the momentum mechanism (using Lerp for 'm') from Parent A to leverage adaptive step sizes. From Parent B, it borrows the running MAX scale normalization mechanism to allow rapid adaptation to changes in the loss landscape while stabilizing updates. The combination of these mechanisms creates a coherent design that balances directionality with adaptive scaling.",
+          "engineer_report": "Training was numerically stable, as it did not diverge or time out, completing all 4 steps in 7.62 seconds. The validation accuracy of 0.1640625 is slightly above the random-guess baseline of 0.1, indicating minimal learning beyond chance. Notably, both gradient and update norms increased over training; the mean and final gradient norms were 0.8145925551652908 and 0.8796187043190002, respectively, while the mean and final update norms were 0.13609497621655464 and 0.1772480010986328. This suggests that updates are growing in magnitude but without significant improvements in validation performance. Given the limited scope of this smoke test, it is inconclusive whether this candidate optimizer shows promise for further evaluation.",
+          "effective_lr": 0.001,
+          "smoke_metrics": {
+            "seed": 0,
+            "val_acc": 0.1640625,
+            "val_loss": 2.30172061920166,
+            "epoch_to_target_loss": null,
+            "wall_time_to_target_s": null,
+            "wall_time_s": 7.622117076069117,
+            "diverged": false,
+            "timed_out": false,
+            "total_steps": 4,
+            "steps_per_second": 0.5247885804009301,
+            "grad_norm_mean": 0.8145925551652908,
+            "grad_norm_final": 0.8796187043190002,
+            "update_norm_mean": 0.13609497621655464,
+            "update_norm_final": 0.1772480010986328
+          },
+          "reviewer_reasoning": "1. The candidate optimizer completed training without divergence or timeout, and achieved a validation accuracy of 0.1640625, which is above the random-guess baseline of 0.1. However, the minimal improvement in validation performance, coupled with increasing gradient and update norms, suggests that the learning signal is weak. The genome introduces mechanisms from both parents but does not exhibit a clear or novel mechanism distinct from known optimizers like sgd_momentum or signsgd.",
+          "admitted_via": "best_of_n_smoke_test"
+        }
+      }
+    },
+    "parent_ids": [
+      "714be9f45be7"
+    ],
+    "operator_applied": "mutation",
+    "created_at": "2026-09-15T06:29:17.840633+00:00",
+    "task_tier": "tier2_cifar100_islands_a100_5seed_island0",
+    "config_hash": "363fdd2074ad-tier2_cifar100_islands_a100_5seed_island0",
+    "per_seed_metrics": [
+      {
+        "seed": 0,
+        "val_acc": 0.101,
+        "val_loss": 3.9125486907958984,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.675033140927553,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.188390878090853,
+        "grad_norm_mean": 1.881886125241638,
+        "grad_norm_final": 3.0410854816436768,
+        "update_norm_mean": 0.3781873675250502,
+        "update_norm_final": 0.3915870785713196
+      },
+      {
+        "seed": 1,
+        "val_acc": 0.099,
+        "val_loss": 3.94139023399353,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.508295833133161,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.422935484144944,
+        "grad_norm_mean": 1.88438430728105,
+        "grad_norm_final": 3.2747132778167725,
+        "update_norm_mean": 0.37838030413345053,
+        "update_norm_final": 0.3897160291671753
+      },
+      {
+        "seed": 2,
+        "val_acc": 0.103,
+        "val_loss": 3.8286091899871826,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.538555137813091,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.37986712743839,
+        "grad_norm_mean": 2.068399409137706,
+        "grad_norm_final": 2.680016040802002,
+        "update_norm_mean": 0.3790377775828044,
+        "update_norm_final": 0.37416011095046997
+      },
+      {
+        "seed": 3,
+        "val_acc": 0.1,
+        "val_loss": 3.9312070121765137,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.68462703563273,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.175099078784207,
+        "grad_norm_mean": 1.9708437755625083,
+        "grad_norm_final": 3.8902082443237305,
+        "update_norm_mean": 0.37875135503118,
+        "update_norm_final": 0.3955288231372833
+      },
+      {
+        "seed": 4,
+        "val_acc": 0.096,
+        "val_loss": 3.9136047325134276,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.485623740591109,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.455353602787714,
+        "grad_norm_mean": 1.909398326798091,
+        "grad_norm_final": 2.4560153484344482,
+        "update_norm_mean": 0.3780971215200172,
+        "update_norm_final": 0.38730618357658386
+      }
+    ],
+    "optimizer_memory_bytes": 2226592,
+    "num_state_tensors": 2,
+    "program_complexity": {
+      "node_count": 13,
+      "tree_depth": 3
+    },
+    "fitness_scalar": 0.09748483261944196,
+    "pareto_rank": 0,
+    "cache_hit": false
+  },
+  {
+    "candidate_id": "9cfb4d176624",
+    "run_id": "16a67fce1169",
+    "generation": 5,
+    "genome": {
+      "name": "agent-cross(agent-cross(agent-cross(age\u2026",
+      "state_defs": {
+        "m": {
+          "type": "Lerp",
+          "beta_key": "beta1",
+          "a": {
+            "type": "StateRef",
+            "name": "m"
+          },
+          "b": {
+            "type": "Grad"
+          }
+        },
+        "grad_max": {
+          "type": "Max",
+          "a": {
+            "type": "StateRef",
+            "name": "grad_max"
+          },
+          "b": {
+            "type": "Abs",
+            "x": {
+              "type": "Grad"
+            }
+          }
+        }
+      },
+      "direction_expr": {
+        "type": "Sign",
+        "x": {
+          "type": "StateRef",
+          "name": "m"
+        }
+      },
+      "scale_expr": {
+        "type": "Rsqrt",
+        "eps_key": "epsilon",
+        "x": {
+          "type": "Add",
+          "a": {
+            "type": "Const",
+            "key": "one"
+          },
+          "b": {
+            "type": "StateRef",
+            "name": "grad_max"
+          }
+        }
+      },
+      "hyperparams": {
+        "lr": 0.001,
+        "beta1": 0.9,
+        "epsilon": 1.0,
+        "one": 1.0
+      },
+      "weight_decay_mode": "decoupled",
+      "cautious": true,
+      "orthogonalize_grad": false,
+      "lars_trust_ratio": false,
+      "metadata": {
+        "agent_crossover": {
+          "model": "qwen2.5-coder:32b-instruct-q5_K_M",
+          "parent_a": "agent-cross(agent-cross(agent-cross(ran\u2026",
+          "parent_b": "agent-cross(agent-135,agent-cross(agent\u2026",
+          "crossover_rationale": "The child optimizer inherits the momentum mechanism (using Lerp for 'm') from Parent A to leverage adaptive step size. From Parent B, it borrows the running maximum of past gradients as a normalization scale factor, which helps adapt to challenging dimensions and provides robust updates.",
+          "engineer_report": "Training was numerically stable as it did not diverge or time out, with all four steps completed successfully in 0.36 seconds. The model achieved a validation accuracy of 0.1640625 and a validation loss of 2.30172061920166, which are slightly above the random-guess baseline accuracy of 0.1 but still indicate minimal learning. Notably, both the gradient norm (mean: 0.8145925551652908, final: 0.8796187043190002) and update norm (mean: 0.13609497621655464, final: 0.1772480010986328) remained relatively stable throughout training, with the update norm increasing slightly more than the gradient norm. Given the limited scope of this smoke test on a small task, the results appear inconclusive regarding the optimizer's full potential.",
+          "effective_lr": 0.001,
+          "smoke_metrics": {
+            "seed": 0,
+            "val_acc": 0.1640625,
+            "val_loss": 2.30172061920166,
+            "epoch_to_target_loss": null,
+            "wall_time_to_target_s": null,
+            "wall_time_s": 0.35734953451901674,
+            "diverged": false,
+            "timed_out": false,
+            "total_steps": 4,
+            "steps_per_second": 11.193522346080279,
+            "grad_norm_mean": 0.8145925551652908,
+            "grad_norm_final": 0.8796187043190002,
+            "update_norm_mean": 0.13609497621655464,
+            "update_norm_final": 0.1772480010986328
+          },
+          "reviewer_reasoning": "1. The candidate optimizer did not diverge and completed training without timing out, satisfying numerical stability criteria. It achieved a validation accuracy of 0.1640625, which is above the random-guess baseline of 0.1, indicating some learning signal. However, the validation loss of 2.30172061920166 and minimal improvements in gradient and update norms suggest limited learning. The genome's complexity (13 nodes, tree depth 3) is reasonable for its mechanism but does not strongly justify acceptance based on this single smoke test.",
+          "admitted_via": "best_of_n_smoke_test"
+        }
+      }
+    },
+    "parent_ids": [
+      "7c311138d53d",
+      "d9d34160f85a"
+    ],
+    "operator_applied": "crossover",
+    "created_at": "2026-09-15T06:29:17.848728+00:00",
+    "task_tier": "tier2_cifar100_islands_a100_5seed_island0",
+    "config_hash": "363fdd2074ad-tier2_cifar100_islands_a100_5seed_island0",
+    "per_seed_metrics": [
+      {
+        "seed": 0,
+        "val_acc": 0.101,
+        "val_loss": 3.9125486907958984,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.577008529566228,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.32546089236418,
+        "grad_norm_mean": 1.881886125241638,
+        "grad_norm_final": 3.0410854816436768,
+        "update_norm_mean": 0.3781873675250502,
+        "update_norm_final": 0.3915870785713196
+      },
+      {
+        "seed": 1,
+        "val_acc": 0.099,
+        "val_loss": 3.94139023399353,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.296387985348701,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.73101173978187,
+        "grad_norm_mean": 1.88438430728105,
+        "grad_norm_final": 3.2747132778167725,
+        "update_norm_mean": 0.37838030413345053,
+        "update_norm_final": 0.3897160291671753
+      },
+      {
+        "seed": 2,
+        "val_acc": 0.103,
+        "val_loss": 3.8286091899871826,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.474274314008653,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.471629911205333,
+        "grad_norm_mean": 2.068399409137706,
+        "grad_norm_final": 2.680016040802002,
+        "update_norm_mean": 0.3790377775828044,
+        "update_norm_final": 0.37416011095046997
+      },
+      {
+        "seed": 3,
+        "val_acc": 0.1,
+        "val_loss": 3.9312070121765137,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.594438920728862,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.300918163629333,
+        "grad_norm_mean": 1.9708437755625083,
+        "grad_norm_final": 3.8902082443237305,
+        "update_norm_mean": 0.37875135503118,
+        "update_norm_final": 0.3955288231372833
+      },
+      {
+        "seed": 4,
+        "val_acc": 0.096,
+        "val_loss": 3.9136047325134276,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.38923475611955,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 16.594617992086643,
+        "grad_norm_mean": 1.909398326798091,
+        "grad_norm_final": 2.4560153484344482,
+        "update_norm_mean": 0.3780971215200172,
+        "update_norm_final": 0.38730618357658386
+      }
+    ],
+    "optimizer_memory_bytes": 2226592,
+    "num_state_tensors": 2,
+    "program_complexity": {
+      "node_count": 13,
+      "tree_depth": 3
+    },
+    "fitness_scalar": 0.09748483261944196,
+    "pareto_rank": 0,
+    "cache_hit": false
+  },
+  {
+    "candidate_id": "0e8c1c90c635",
+    "run_id": "16a67fce1169",
+    "generation": 6,
+    "genome": {
+      "name": "agent-cross(agent-cross(agent-cross(age\u2026",
+      "state_defs": {
+        "m": {
+          "type": "Lerp",
+          "beta_key": "beta1",
+          "a": {
+            "type": "StateRef",
+            "name": "m"
+          },
+          "b": {
+            "type": "Grad"
+          }
+        },
+        "sign_ema": {
+          "type": "Lerp",
+          "beta_key": "decay_sign_beta",
+          "a": {
+            "type": "StateRef",
+            "name": "sign_ema"
+          },
+          "b": {
+            "type": "Sign",
+            "x": {
+              "type": "Grad"
+            }
+          }
+        },
+        "grad_max": {
+          "type": "Max",
+          "a": {
+            "type": "StateRef",
+            "name": "grad_max"
+          },
+          "b": {
+            "type": "Abs",
+            "x": {
+              "type": "Grad"
+            }
+          }
+        }
+      },
+      "direction_expr": {
+        "type": "Sign",
+        "x": {
+          "type": "StateRef",
+          "name": "m"
+        }
+      },
+      "scale_expr": {
+        "type": "Rsqrt",
+        "eps_key": "eps",
+        "x": {
+          "type": "Add",
+          "a": {
+            "type": "Const",
+            "key": "one"
+          },
+          "b": {
+            "type": "StateRef",
+            "name": "grad_max"
+          }
+        }
+      },
+      "hyperparams": {
+        "lr": 0.001,
+        "beta1": 0.9,
+        "decay_sign_beta": 0.9,
+        "eps": 1.0,
+        "one": 1.0
+      },
+      "weight_decay_mode": "decoupled",
+      "cautious": true,
+      "orthogonalize_grad": false,
+      "lars_trust_ratio": false,
+      "metadata": {
+        "agent_crossover": {
+          "model": "qwen2.5-coder:32b-instruct-q5_K_M",
+          "parent_a": "agent-cross(agent-cross(agent-cross(age\u2026",
+          "parent_b": "agent-cross(agent-278,agent-cross(agent\u2026",
+          "crossover_rationale": "The child optimizer inherits the momentum mechanism (using Lerp for 'm') from Parent A to leverage adaptive step sizes. From Parent B, it borrows the sign-based momentum update ('sign_ema') to enhance directionality and stabilize updates, resulting in a coherent design that combines adaptive scaling with robust gradient directionality.",
+          "engineer_report": "Training was numerically stable as it did not diverge or timeout, completing 4 steps in 1.95 seconds. The validation accuracy of 0.1640625 and loss of 2.30172061920166 indicate some learning beyond the random-guess baseline of 0.1 accuracy. Notably, the gradient norm mean (0.8145925551652908) and final values (0.8796187043190002) remained relatively high, while the update norms also increased from a mean of 0.13609497621655464 to a final value of 0.1772480010986328, suggesting that updates were not excessively aggressive or stagnant. Given the limited scope of this smoke test, the results appear inconclusive, requiring further evaluation on more comprehensive tasks.",
+          "effective_lr": 0.001,
+          "smoke_metrics": {
+            "seed": 0,
+            "val_acc": 0.1640625,
+            "val_loss": 2.30172061920166,
+            "epoch_to_target_loss": null,
+            "wall_time_to_target_s": null,
+            "wall_time_s": 1.9542209021747112,
+            "diverged": false,
+            "timed_out": false,
+            "total_steps": 4,
+            "steps_per_second": 2.046851507702476,
+            "grad_norm_mean": 0.8145925551652908,
+            "grad_norm_final": 0.8796187043190002,
+            "update_norm_mean": 0.13609497621655464,
+            "update_norm_final": 0.1772480010986328
+          },
+          "reviewer_reasoning": "1. Training was numerically stable as it did not diverge or timeout, and the validation accuracy of 0.1640625 is above the random-guess baseline of 0.1, indicating some learning signal. However, the gradient norm mean (0.8145925551652908) and final values (0.8796187043190002), along with the increasing update norms from a mean of 0.13609497621655464 to a final value of 0.1772480010986328, suggest that updates were not excessively aggressive but also did not stabilize significantly. Given the limited scope of this smoke test and the absence of strong evidence for robust performance, this is a marginal call.\n2.",
+          "admitted_via": "best_of_n_smoke_test"
+        }
+      }
+    },
+    "parent_ids": [
+      "9cfb4d176624",
+      "1e5c3ed3e791"
+    ],
+    "operator_applied": "crossover",
+    "created_at": "2026-09-15T09:06:37.345048+00:00",
+    "task_tier": "tier2_cifar100_islands_a100_5seed_island0",
+    "config_hash": "363fdd2074ad-tier2_cifar100_islands_a100_5seed_island0",
+    "per_seed_metrics": [
+      {
+        "seed": 0,
+        "val_acc": 0.101,
+        "val_loss": 3.9125486907958984,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 12.027846338227391,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 15.713536296129133,
+        "grad_norm_mean": 1.881886125241638,
+        "grad_norm_final": 3.0410854816436768,
+        "update_norm_mean": 0.3781873675250502,
+        "update_norm_final": 0.3915870785713196
+      },
+      {
+        "seed": 1,
+        "val_acc": 0.099,
+        "val_loss": 3.94139023399353,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 12.21615685801953,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 15.471314112664436,
+        "grad_norm_mean": 1.88438430728105,
+        "grad_norm_final": 3.2747132778167725,
+        "update_norm_mean": 0.37838030413345053,
+        "update_norm_final": 0.3897160291671753
+      },
+      {
+        "seed": 2,
+        "val_acc": 0.103,
+        "val_loss": 3.8286091899871826,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 12.075095065869391,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 15.652050685233446,
+        "grad_norm_mean": 2.068399409137706,
+        "grad_norm_final": 2.680016040802002,
+        "update_norm_mean": 0.3790377775828044,
+        "update_norm_final": 0.37416011095046997
+      },
+      {
+        "seed": 3,
+        "val_acc": 0.1,
+        "val_loss": 3.9312070121765137,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 11.99418144673109,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 15.757640555913909,
+        "grad_norm_mean": 1.9708437755625083,
+        "grad_norm_final": 3.8902082443237305,
+        "update_norm_mean": 0.37875135503118,
+        "update_norm_final": 0.3955288231372833
+      },
+      {
+        "seed": 4,
+        "val_acc": 0.096,
+        "val_loss": 3.9136047325134276,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 12.32390106935054,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 15.336053002733179,
+        "grad_norm_mean": 1.909398326798091,
+        "grad_norm_final": 2.4560153484344482,
+        "update_norm_mean": 0.3780971215200172,
+        "update_norm_final": 0.38730618357658386
+      }
+    ],
+    "optimizer_memory_bytes": 3339888,
+    "num_state_tensors": 3,
+    "program_complexity": {
+      "node_count": 17,
+      "tree_depth": 3
+    },
+    "fitness_scalar": 0.09748483261944196,
+    "pareto_rank": 0,
+    "cache_hit": false
+  },
+  {
+    "candidate_id": "f7547f97d28d",
+    "run_id": "16a67fce1169",
+    "generation": 6,
+    "genome": {
+      "name": "agent-cross(agent-cross(agent-cross(ran\u2026",
+      "state_defs": {
+        "m": {
+          "type": "Lerp",
+          "beta_key": "beta1",
+          "a": {
+            "type": "StateRef",
+            "name": "m"
+          },
+          "b": {
+            "type": "Grad"
+          }
+        },
+        "grad_max": {
+          "type": "Max",
+          "a": {
+            "type": "StateRef",
+            "name": "grad_max"
+          },
+          "b": {
+            "type": "Abs",
+            "x": {
+              "type": "Grad"
+            }
+          }
+        }
+      },
+      "direction_expr": {
+        "type": "Sign",
+        "x": {
+          "type": "StateRef",
+          "name": "m"
+        }
+      },
+      "scale_expr": {
+        "type": "Rsqrt",
+        "eps_key": "eps",
+        "x": {
+          "type": "Clamp",
+          "x": {
+            "type": "Add",
+            "a": {
+              "type": "Const",
+              "key": "one"
+            },
+            "b": {
+              "type": "StateRef",
+              "name": "grad_max"
+            }
+          },
+          "lo": {
+            "type": "Const",
+            "key": "min_scale"
+          },
+          "hi": {
+            "type": "Const",
+            "key": "max_scale"
+          }
+        }
+      },
+      "hyperparams": {
+        "lr": 0.001,
+        "beta1": 0.9,
+        "eps": 1.0,
+        "one": 1.0,
+        "min_scale": 1.0,
+        "max_scale": 100.0
+      },
+      "weight_decay_mode": "coupled",
+      "cautious": true,
+      "orthogonalize_grad": false,
+      "lars_trust_ratio": false,
+      "metadata": {
+        "agent_crossover": {
+          "model": "qwen2.5-coder:32b-instruct-q5_K_M",
+          "parent_a": "agent-cross(agent-cross(random-4-1,agen\u2026",
+          "parent_b": "agent-52",
+          "crossover_rationale": "The child optimizer inherits the momentum mechanism (using Lerp for 'm') from Parent A to leverage adaptive step sizes. From Parent B, it borrows the running MAX scale normalization mechanism with step-dependent bounds to allow rapid adaptation to changes in the loss landscape while stabilizing updates.",
+          "engineer_report": "Training was numerically stable, as it did not diverge and did not time out, completing all 4 total steps in 13.40 seconds. The validation accuracy of 0.1640625 indicates that the optimizer learned slightly better than the random-guess baseline accuracy of 0.1, but the validation loss of 2.30172061920166 suggests there is still significant room for improvement. Notably, both the gradient norm mean (0.8145925551652908) and final (0.8796187043190002) values are relatively high compared to the update norm mean (0.13609497621655464) and final (0.1772480010986328), which suggests that while the optimizer is receiving substantial gradients, the updates are not as large, potentially indicating a cautious adaptation strategy as specified by the flags. This smoke test alone looks inconclusive, as it provides a glimpse of learning but does not offer sufficient data to determine the full potential or stability of the candidate optimizer.",
+          "effective_lr": 0.001,
+          "smoke_metrics": {
+            "seed": 0,
+            "val_acc": 0.1640625,
+            "val_loss": 2.30172061920166,
+            "epoch_to_target_loss": null,
+            "wall_time_to_target_s": null,
+            "wall_time_s": 13.39787864126265,
+            "diverged": false,
+            "timed_out": false,
+            "total_steps": 4,
+            "steps_per_second": 0.2985547269909462,
+            "grad_norm_mean": 0.8145925551652908,
+            "grad_norm_final": 0.8796187043190002,
+            "update_norm_mean": 0.13609497621655464,
+            "update_norm_final": 0.1772480010986328
+          },
+          "reviewer_reasoning": "1. The candidate optimizer completed training without divergence or timeout, and achieved a validation accuracy of 0.1640625, which is above the random-guess baseline of 0.1. However, the validation loss of 2.30172061920166 indicates significant room for improvement. The high gradient norms compared to the lower update norms suggest a cautious adaptation strategy, aligning with the \"cautious\" flag in the genome. Despite some learning signal, the performance is marginal and inconclusive from this single smoke test.",
+          "admitted_via": "best_of_n_smoke_test"
+        }
+      }
+    },
+    "parent_ids": [
+      "175ca4d76302"
+    ],
+    "operator_applied": "mutation",
+    "created_at": "2026-09-15T09:06:37.346370+00:00",
+    "task_tier": "tier2_cifar100_islands_a100_5seed_island0",
+    "config_hash": "363fdd2074ad-tier2_cifar100_islands_a100_5seed_island0",
+    "per_seed_metrics": [
+      {
+        "seed": 0,
+        "val_acc": 0.101,
+        "val_loss": 3.9125486907958984,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 12.621008335612714,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 14.97503170699115,
+        "grad_norm_mean": 1.881886125241638,
+        "grad_norm_final": 3.0410854816436768,
+        "update_norm_mean": 0.3781873675250502,
+        "update_norm_final": 0.3915870785713196
+      },
+      {
+        "seed": 1,
+        "val_acc": 0.099,
+        "val_loss": 3.94139023399353,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 12.517331031151116,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 15.0990654101619,
+        "grad_norm_mean": 1.88438430728105,
+        "grad_norm_final": 3.2747132778167725,
+        "update_norm_mean": 0.37838030413345053,
+        "update_norm_final": 0.3897160291671753
+      },
+      {
+        "seed": 2,
+        "val_acc": 0.103,
+        "val_loss": 3.8286091899871826,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 12.783917151391506,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 14.784200942621698,
+        "grad_norm_mean": 2.068399409137706,
+        "grad_norm_final": 2.680016040802002,
+        "update_norm_mean": 0.3790377775828044,
+        "update_norm_final": 0.37416011095046997
+      },
+      {
+        "seed": 3,
+        "val_acc": 0.1,
+        "val_loss": 3.9312070121765137,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 12.535326934419572,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 15.077388965503781,
+        "grad_norm_mean": 1.9708437755625083,
+        "grad_norm_final": 3.8902082443237305,
+        "update_norm_mean": 0.37875135503118,
+        "update_norm_final": 0.3955288231372833
+      },
+      {
+        "seed": 4,
+        "val_acc": 0.096,
+        "val_loss": 3.9136047325134276,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 12.594115756452084,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 15.00700832475464,
+        "grad_norm_mean": 1.909398326798091,
+        "grad_norm_final": 2.4560153484344482,
+        "update_norm_mean": 0.3780971215200172,
+        "update_norm_final": 0.38730618357658386
+      }
+    ],
+    "optimizer_memory_bytes": 2226592,
+    "num_state_tensors": 2,
+    "program_complexity": {
+      "node_count": 16,
+      "tree_depth": 4
+    },
+    "fitness_scalar": 0.09748483261944196,
+    "pareto_rank": 0,
+    "cache_hit": false
+  },
+  {
+    "candidate_id": "58d4c9e8cf85",
+    "run_id": "16a67fce1169",
+    "generation": 7,
+    "genome": {
+      "name": "agent-cross(agent-cross(agent-cross(age\u2026",
+      "state_defs": {
+        "m": {
+          "type": "Lerp",
+          "beta_key": "beta1",
+          "a": {
+            "type": "StateRef",
+            "name": "m"
+          },
+          "b": {
+            "type": "Grad"
+          }
+        },
+        "sign_ema": {
+          "type": "Lerp",
+          "beta_key": "decay_sign_beta",
+          "a": {
+            "type": "StateRef",
+            "name": "sign_ema"
+          },
+          "b": {
+            "type": "Sign",
+            "x": {
+              "type": "Grad"
+            }
+          }
+        },
+        "grad_max": {
+          "type": "Max",
+          "a": {
+            "type": "StateRef",
+            "name": "grad_max"
+          },
+          "b": {
+            "type": "Abs",
+            "x": {
+              "type": "Grad"
+            }
+          }
+        }
+      },
+      "direction_expr": {
+        "type": "Sign",
+        "x": {
+          "type": "StateRef",
+          "name": "m"
+        }
+      },
+      "scale_expr": {
+        "type": "Rsqrt",
+        "eps_key": "eps",
+        "x": {
+          "type": "Clamp",
+          "x": {
+            "type": "Add",
+            "a": {
+              "type": "Const",
+              "key": "one"
+            },
+            "b": {
+              "type": "StateRef",
+              "name": "grad_max"
+            }
+          },
+          "lo": {
+            "type": "Const",
+            "key": "min_scale"
+          },
+          "hi": {
+            "type": "Const",
+            "key": "max_scale"
+          }
+        }
+      },
+      "hyperparams": {
+        "lr": 0.001,
+        "beta1": 0.9,
+        "decay_sign_beta": 0.9,
+        "eps": 1.0,
+        "one": 1.0,
+        "min_scale": 1.0,
+        "max_scale": 100.0
+      },
+      "weight_decay_mode": "decoupled",
+      "cautious": true,
+      "orthogonalize_grad": false,
+      "lars_trust_ratio": false,
+      "metadata": {
+        "agent_crossover": {
+          "model": "qwen2.5-coder:32b-instruct-q5_K_M",
+          "parent_a": "agent-cross(agent-cross(agent-cross(age\u2026",
+          "parent_b": "agent-cross(agent-cross(agent-cross(ran\u2026",
+          "crossover_rationale": "The child optimizer inherits the sign-based momentum update ('sign_ema') from Parent A to enhance directionality and stabilize updates. From Parent B, it borrows the running MAX scale normalization mechanism with step-dependent bounds to allow rapid adaptation to changes in the loss landscape while stabilizing updates.",
+          "engineer_report": "Training was numerically stable, as it did not diverge and did not time out, completing all 4 total steps in 2.18 seconds. The validation accuracy of 0.1640625 indicates that the model learned slightly better than the random-guess baseline of 0.1, with a corresponding validation loss of 2.30172061920166. Notably, the gradient norm mean and final values were relatively stable at 0.8145925551652908 and 0.8796187043190002, respectively, while the update norms (mean and final) were lower at 0.13609497621655464 and 0.1772480010986328, suggesting that updates were not excessively large compared to gradients. Given the limited scope of this single-epoch smoke test on a small task, these results are inconclusive for determining the full potential of the candidate optimizer.",
+          "effective_lr": 0.001,
+          "smoke_metrics": {
+            "seed": 0,
+            "val_acc": 0.1640625,
+            "val_loss": 2.30172061920166,
+            "epoch_to_target_loss": null,
+            "wall_time_to_target_s": null,
+            "wall_time_s": 2.1765262512490153,
+            "diverged": false,
+            "timed_out": false,
+            "total_steps": 4,
+            "steps_per_second": 1.8377908365242877,
+            "grad_norm_mean": 0.8145925551652908,
+            "grad_norm_final": 0.8796187043190002,
+            "update_norm_mean": 0.13609497621655464,
+            "update_norm_final": 0.1772480010986328
+          },
+          "reviewer_reasoning": "1. The candidate optimizer demonstrated numerical stability by not diverging and completing all training steps without timing out. It showed some learning signal with a validation accuracy of 0.1640625, which is above the random-guess baseline of 0.1. However, the results are inconclusive due to the limited scope of the single-epoch smoke test and the relatively small improvement over random guessing. The complexity of the genome (20 nodes, tree depth 4) seems justified by the combination of mechanisms it employs, but the weak learning signal makes this a marginal call.",
+          "admitted_via": "best_of_n_smoke_test"
+        }
+      }
+    },
+    "parent_ids": [
+      "0e8c1c90c635",
+      "3bd2c933b433"
+    ],
+    "operator_applied": "crossover",
+    "created_at": "2026-09-15T11:52:47.940168+00:00",
+    "task_tier": "tier2_cifar100_islands_a100_5seed_island0",
+    "config_hash": "363fdd2074ad-tier2_cifar100_islands_a100_5seed_island0",
+    "per_seed_metrics": [
+      {
+        "seed": 0,
+        "val_acc": 0.101,
+        "val_loss": 3.9125486907958984,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 13.088551547378302,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 14.440100519591688,
+        "grad_norm_mean": 1.881886125241638,
+        "grad_norm_final": 3.0410854816436768,
+        "update_norm_mean": 0.3781873675250502,
+        "update_norm_final": 0.3915870785713196
+      },
+      {
+        "seed": 1,
+        "val_acc": 0.099,
+        "val_loss": 3.94139023399353,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 12.880924335680902,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 14.672860042851049,
+        "grad_norm_mean": 1.88438430728105,
+        "grad_norm_final": 3.2747132778167725,
+        "update_norm_mean": 0.37838030413345053,
+        "update_norm_final": 0.3897160291671753
+      },
+      {
+        "seed": 2,
+        "val_acc": 0.103,
+        "val_loss": 3.8286091899871826,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 12.843205622397363,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 14.715952197354955,
+        "grad_norm_mean": 2.068399409137706,
+        "grad_norm_final": 2.680016040802002,
+        "update_norm_mean": 0.3790377775828044,
+        "update_norm_final": 0.37416011095046997
+      },
+      {
+        "seed": 3,
+        "val_acc": 0.1,
+        "val_loss": 3.9312070121765137,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 12.999448898248374,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 14.539077885483824,
+        "grad_norm_mean": 1.9708437755625083,
+        "grad_norm_final": 3.8902082443237305,
+        "update_norm_mean": 0.37875135503118,
+        "update_norm_final": 0.3955288231372833
+      },
+      {
+        "seed": 4,
+        "val_acc": 0.096,
+        "val_loss": 3.9136047325134276,
+        "epoch_to_target_loss": null,
+        "wall_time_to_target_s": null,
+        "wall_time_s": 12.89532149862498,
+        "diverged": false,
+        "timed_out": false,
+        "total_steps": 189,
+        "steps_per_second": 14.656478322014147,
+        "grad_norm_mean": 1.909398326798091,
+        "grad_norm_final": 2.4560153484344482,
+        "update_norm_mean": 0.3780971215200172,
+        "update_norm_final": 0.38730618357658386
+      }
+    ],
+    "optimizer_memory_bytes": 3339888,
+    "num_state_tensors": 3,
+    "program_complexity": {
+      "node_count": 20,
+      "tree_depth": 4
+    },
+    "fitness_scalar": 0.09748483261944196,
+    "pareto_rank": 0,
+    "cache_hit": false
+  }
+]

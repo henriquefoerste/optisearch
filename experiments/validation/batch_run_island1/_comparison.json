@@ -1,0 +1,137 @@
+[
+  {
+    "candidate_id": "c47a7162f019",
+    "name": "agent-cross(agent-cross(agent-cross(age\u2026",
+    "smoke_fitness": 0.119,
+    "full_training_mean_val_acc": 0.6100666666666666,
+    "full_training_stdev_val_acc": 0.004864497233356517,
+    "num_diverged": 0,
+    "report_file": "experiments/validation/batch_run_island1/c47a7162f019.json"
+  },
+  {
+    "candidate_id": "78d93bb27481",
+    "name": "ademamix",
+    "smoke_fitness": 0.116,
+    "full_training_mean_val_acc": 0.6035333333333334,
+    "full_training_stdev_val_acc": 0.004826316746063576,
+    "num_diverged": 0,
+    "report_file": "experiments/validation/batch_run_island1/78d93bb27481.json"
+  },
+  {
+    "candidate_id": "cd6c22cdaf8d",
+    "name": "cautious-adamw",
+    "smoke_fitness": 0.126,
+    "full_training_mean_val_acc": 0.6023000000000001,
+    "full_training_stdev_val_acc": 0.006337980750996371,
+    "num_diverged": 0,
+    "report_file": "experiments/validation/batch_run_island1/cd6c22cdaf8d.json"
+  },
+  {
+    "candidate_id": "036e5d74a1bf",
+    "name": "agent-5618",
+    "smoke_fitness": 0.115,
+    "full_training_mean_val_acc": 0.5989,
+    "full_training_stdev_val_acc": 0.003371943060017502,
+    "num_diverged": 0,
+    "report_file": "experiments/validation/batch_run_island1/036e5d74a1bf.json"
+  },
+  {
+    "candidate_id": "956bd11565b4",
+    "name": "agent-cross(agent-cross(agent-cross(age\u2026",
+    "smoke_fitness": 0.116,
+    "full_training_mean_val_acc": 0.5843333333333334,
+    "full_training_stdev_val_acc": 0.002150193789716004,
+    "num_diverged": 0,
+    "report_file": "experiments/validation/batch_run_island1/956bd11565b4.json"
+  },
+  {
+    "candidate_id": "bf832a9af73f",
+    "name": "agent-cross(agent-cross(agent-4446,adem\u2026",
+    "smoke_fitness": 0.119,
+    "full_training_mean_val_acc": 0.5824333333333334,
+    "full_training_stdev_val_acc": 0.0050143128475727645,
+    "num_diverged": 0,
+    "report_file": "experiments/validation/batch_run_island1/bf832a9af73f.json"
+  },
+  {
+    "candidate_id": "1fef7aa9794e",
+    "name": "agent-cross(agent-4049,agent-cross(agen\u2026",
+    "smoke_fitness": 0.115,
+    "full_training_mean_val_acc": 0.5818666666666666,
+    "full_training_stdev_val_acc": 0.005100326786916037,
+    "num_diverged": 0,
+    "report_file": "experiments/validation/batch_run_island1/1fef7aa9794e.json"
+  },
+  {
+    "candidate_id": "8594b349e70a",
+    "name": "agent-cross(agent-cross(agent-cross(age\u2026",
+    "smoke_fitness": 0.116,
+    "full_training_mean_val_acc": 0.5808666666666666,
+    "full_training_stdev_val_acc": 0.003172275734127357,
+    "num_diverged": 0,
+    "report_file": "experiments/validation/batch_run_island1/8594b349e70a.json"
+  },
+  {
+    "candidate_id": "2e81318b04a0",
+    "name": "agent-cross(agent-8050,cautious-adamw)",
+    "smoke_fitness": 0.12,
+    "full_training_mean_val_acc": 0.5780333333333333,
+    "full_training_stdev_val_acc": 0.006043453758682449,
+    "num_diverged": 0,
+    "report_file": "experiments/validation/batch_run_island1/2e81318b04a0.json"
+  },
+  {
+    "candidate_id": "06a5971459cb",
+    "name": "agent-cross(agent-cross(agent-cross(age\u2026",
+    "smoke_fitness": 0.123,
+    "full_training_mean_val_acc": 0.5759666666666666,
+    "full_training_stdev_val_acc": 0.007466145815166852,
+    "num_diverged": 0,
+    "report_file": "experiments/validation/batch_run_island1/06a5971459cb.json"
+  },
+  {
+    "candidate_id": "0e6e3acdc0bd",
+    "name": "agent-cross(agent-cross(agent-cross(age\u2026",
+    "smoke_fitness": 0.117,
+    "full_training_mean_val_acc": 0.5757666666666666,
+    "full_training_stdev_val_acc": 0.005907904309764475,
+    "num_diverged": 0,
+    "report_file": "experiments/validation/batch_run_island1/0e6e3acdc0bd.json"
+  },
+  {
+    "candidate_id": "df795addd5cc",
+    "name": "agent-cross(agent-cross(agent-cross(age\u2026",
+    "smoke_fitness": 0.119,
+    "full_training_mean_val_acc": 0.5737,
+    "full_training_stdev_val_acc": 0.008792610533851726,
+    "num_diverged": 0,
+    "report_file": "experiments/validation/batch_run_island1/df795addd5cc.json"
+  },
+  {
+    "candidate_id": "1a22221c60d7",
+    "name": "agent-cross(agent-4446,ademamix)",
+    "smoke_fitness": 0.119,
+    "full_training_mean_val_acc": 0.5625333333333333,
+    "full_training_stdev_val_acc": 0.010141170215183922,
+    "num_diverged": 0,
+    "report_file": "experiments/validation/batch_run_island1/1a22221c60d7.json"
+  },
+  {
+    "candidate_id": "b4fa90ebceae",
+    "name": "agent-cross(cautious-adamw,agent-cross(\u2026",
+    "smoke_fitness": 0.119,
+    "full_training_mean_val_acc": 0.5593333333333333,
+    "full_training_stdev_val_acc": 0.008914220848359813,
+    "num_diverged": 0,
+    "report_file": "experiments/validation/batch_run_island1/b4fa90ebceae.json"
+  },
+  {
+    "candidate_id": "83c9e5e830d7",
+    "name": "agent-cross(agent-cross(agent-cross(age\u2026",
+    "smoke_fitness": 0.127,
+    "full_training_mean_val_acc": 0.5544333333333333,
+    "full_training_stdev_val_acc": 0.0034501207708329588,
+    "num_diverged": 0,
+    "report_file": "experiments/validation/batch_run_island1/83c9e5e830d7.json"
+  }
+]
