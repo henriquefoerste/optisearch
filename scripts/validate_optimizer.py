@@ -31,8 +31,18 @@ Usage:
     # side-by-side comparison against whatever the search found:
     python scripts/validate_optimizer.py --known adamw --epochs 100 --seeds 0 1 2
 
+    # Export a run's top-N candidates (id + full genome) to a small JSON
+    # file, then validate ALL of them, each with its own N seeds -- one
+    # report file per candidate_id, plus a _comparison.json ranking them all
+    # by full-training val_acc (sorted, unlike the smoke-test fitness order):
+    python scripts/validate_optimizer.py --run experiments/runs/<run>.jsonl \\
+        --list --top 5 --out-json experiments/validation/best_optimizers.json
+    python scripts/validate_optimizer.py --batch experiments/validation/best_optimizers.json \\
+        --epochs 100 --seeds 0 1 2 --out-dir experiments/validation/batch_run1
+
 Results (per-epoch history for every seed, plus the mean/std summary and the
-full genome) are written to --out as JSON.
+full genome) are written to --out as JSON in single-genome mode, or as one
+file per candidate_id under --out-dir in --batch mode.
 """
 
 from __future__ import annotations
@@ -57,32 +67,55 @@ from optisearch.fitness.tasks import _CIFAR100_MEAN, _CIFAR100_STD, _CifarResNet
 from optisearch.library.known_optimizers import ALL_FACTORIES  # noqa: E402
 from optisearch.telemetry.recorder import Recorder  # noqa: E402
 
+# `scripts/` has no __init__.py -- it's a plain directory of standalone
+# scripts, not a package -- so this only resolves when run directly
+# (`python scripts/validate_optimizer.py`), which puts `scripts/` itself on
+# sys.path[0]. Reused rather than duplicated: `best_diverse.py`'s dedup
+# logic is what decides which candidate_ids `--list`/`--out-json` show, and
+# it must stay the SAME logic in both places -- see that module's docstring
+# for why a raw structural fingerprint alone isn't enough (several
+# genomes differing only in dead state or a no-op weight_decay_mode compile
+# to byte-identical optimizers).
+from best_diverse import behavioral_fingerprint  # noqa: E402
+
 
 # --- Genome selection -------------------------------------------------------
 
 
-def _list_top(run_path: str, top: int) -> None:
-    """Mirrors `best_diverse.py`'s dedup logic (best fitness per structural
-    architecture) so candidate ids printed here line up with what you've
-    already been reading from that script."""
+def _list_top(run_path: str, top: int, out_json: str | None = None) -> None:
+    """Mirrors `best_diverse.py`'s BEHAVIORAL dedup (best fitness per
+    architecture, with dead state and a no-op `weight_decay_mode` collapsed
+    -- see that module's docstring) so candidate ids printed/exported here
+    are the same ones that script would show, and so `--batch` never ends
+    up training the same compiled optimizer under several different
+    candidate_ids. With `out_json`, also writes the shown records
+    (candidate_id + full genome + smoke-test metadata) as a JSON array -- a
+    "best_optimizers.json" that `--batch` can later replay without needing
+    the original (often much larger) run file around."""
     records = Recorder(run_path).load()
     if not records:
         print(f"No records in {run_path}")
         return
     best_by_fp: dict[str, dict] = {}
     for r in records:
-        fp = OptimizerGenome.from_dict(r["genome"]).structural_fingerprint()
+        fp = behavioral_fingerprint(r["genome"])
         if fp not in best_by_fp or r["fitness_scalar"] > best_by_fp[fp]["fitness_scalar"]:
             best_by_fp[fp] = r
     ranked = sorted(best_by_fp.values(), key=lambda r: r["fitness_scalar"], reverse=True)
-    print(f"{len(records)} candidates -> {len(best_by_fp)} structurally distinct architectures\n")
-    print(f"Top {min(top, len(ranked))} by fitness (smoke-test value, NOT this script's full-training result):\n")
-    for r in ranked[:top]:
+    top_records = ranked[:top]
+    print(f"{len(records)} candidates -> {len(best_by_fp)} behaviorally distinct architectures\n")
+    print(f"Top {len(top_records)} by fitness (smoke-test value, NOT this script's full-training result):\n")
+    for r in top_records:
         g = r["genome"]
         print(
             f"candidate_id={r['candidate_id']}  fit={r['fitness_scalar']:.4f}  "
             f"gen={r['generation']}  nodes={r['program_complexity']['node_count']}  name={g['name']!r}"
         )
+    if out_json:
+        out_path = Path(out_json)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(top_records, indent=2))
+        print(f"\nWrote {out_path} ({len(top_records)} candidates) -- feed it to --batch to validate all of them")
 
 
 def _load_genome_by_candidate_id(run_path: str, candidate_id: str) -> tuple[OptimizerGenome, dict]:
@@ -109,6 +142,23 @@ def _load_known_genome(name: str) -> OptimizerGenome:
     if name not in ALL_FACTORIES:
         raise SystemExit(f"Unknown optimizer {name!r}. Choices: {sorted(ALL_FACTORIES)}")
     return ALL_FACTORIES[name]()
+
+
+def _load_batch_entries(path: str) -> list[tuple[OptimizerGenome, dict]]:
+    """Reads a "best_optimizers.json" (from `--list --out-json`, or any JSON
+    array of records each carrying at least `candidate_id` and `genome`) and
+    returns one `(genome, source_record)` pair per entry, in file order."""
+    records = json.loads(Path(path).read_text())
+    if not isinstance(records, list):
+        raise SystemExit(f"{path} must contain a JSON array of candidate records (see --list --out-json)")
+    entries: list[tuple[OptimizerGenome, dict]] = []
+    for i, r in enumerate(records):
+        if "genome" not in r or "candidate_id" not in r:
+            raise SystemExit(
+                f"Entry {i} in {path} is missing 'candidate_id' or 'genome' (see --list --out-json)"
+            )
+        entries.append((OptimizerGenome.from_dict(r["genome"]), r))
+    return entries
 
 
 # --- Data / model ------------------------------------------------------------
@@ -296,6 +346,142 @@ def _summarize(per_seed: list[dict]) -> dict:
     }
 
 
+def _print_genome_header(genome: OptimizerGenome, label: str, source_record: dict | None) -> None:
+    print(f"=== Validating {label} ===")
+    print(f"name: {genome.name}")
+    print(
+        f"wd_mode={genome.weight_decay_mode}  cautious={genome.cautious}  "
+        f"orthograd={genome.orthogonalize_grad}  lars={genome.lars_trust_ratio}"
+    )
+    print(f"direction: {json.dumps(genome.direction_expr.to_dict())}")
+    print(f"scale:     {json.dumps(genome.scale_expr.to_dict())}")
+    if source_record is not None:
+        print(
+            f"source: gen={source_record.get('generation')}  "
+            f"smoke-test fitness={source_record.get('fitness_scalar', float('nan')):.4f}  "
+            f"({len(source_record.get('per_seed_metrics', []))}-seed smoke average, if >1)"
+        )
+
+
+def _validate_genome(
+    genome: OptimizerGenome,
+    label: str,
+    source_record: dict | None,
+    args: argparse.Namespace,
+    train_loader: DataLoader,
+    test_loader: DataLoader,
+) -> dict:
+    """Runs `args.seeds` full-training seeds for one genome, prints progress
+    and a summary, and returns the complete report dict (same shape written
+    to disk by both single-candidate mode and `--batch` mode)."""
+    if args.lr is not None:
+        genome = genome.clone()
+        genome.hyperparams["lr"] = args.lr
+    effective_lr = genome.hyperparams.get("lr", 1e-3)
+
+    _print_genome_header(genome, label, source_record)
+    print(f"hyperparams: {genome.hyperparams}  (effective base lr = {effective_lr:.6g})")
+    print(
+        f"\nFull CIFAR-100 (50000 train / 10000 test), ResNet-{6 * args.resnet_n + 2}, "
+        f"{args.epochs} epochs, augment={args.augment}, lr_schedule={args.lr_schedule}, seeds={args.seeds}\n"
+    )
+
+    per_seed = []
+    for seed in args.seeds:
+        result = _train_one_seed(
+            genome=genome,
+            seed=seed,
+            epochs=args.epochs,
+            lr=effective_lr,
+            resnet_n=args.resnet_n,
+            base_channels=args.base_channels,
+            train_loader=train_loader,
+            test_loader=test_loader,
+            device=args.device,
+            lr_schedule=args.lr_schedule,
+            max_wall_time_s=args.max_wall_time_s,
+        )
+        per_seed.append(result)
+
+    summary = _summarize(per_seed)
+    print(
+        f"--- {label} summary: val_acc mean={summary['mean_val_acc']:.4f}  stdev={summary['stdev_val_acc']:.4f}  "
+        f"min={summary['min_val_acc']:.4f}  max={summary['max_val_acc']:.4f}  "
+        f"({summary['num_seeds'] - summary['num_diverged']}/{summary['num_seeds']} seeds finished) ---\n"
+    )
+
+    return {
+        "label": label,
+        "genome": genome.to_dict(),
+        "source_record": {k: v for k, v in source_record.items() if k != "genome"} if source_record else None,
+        "config": {
+            "epochs": args.epochs,
+            "seeds": args.seeds,
+            "batch_size": args.batch_size,
+            "resnet_n": args.resnet_n,
+            "base_channels": args.base_channels,
+            "lr": effective_lr,
+            "lr_schedule": args.lr_schedule,
+            "augment": args.augment,
+            "device": args.device,
+        },
+        "per_seed": per_seed,
+        "curve": _epoch_curve(per_seed),
+        "summary": summary,
+    }
+
+
+def _run_batch(args: argparse.Namespace) -> None:
+    """Validates every entry in `--batch`'s JSON file, each with its OWN
+    `args.seeds`, writing one JSON report per candidate_id (so a crash or a
+    Ctrl-C partway through a long batch doesn't lose the candidates already
+    finished) plus a `_comparison.json` ranking them all by full-training
+    val_acc once done."""
+    entries = _load_batch_entries(args.batch)
+    print(f"Loaded {len(entries)} optimizers from {args.batch}\n")
+
+    out_dir = Path(args.out_dir) if args.out_dir else Path("experiments/validation") / f"batch_{int(time.time())}"
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    train_loader, test_loader = _build_full_cifar100(args.data_dir, args.batch_size, args.augment, args.num_workers)
+
+    comparison = []
+    for i, (genome, source_record) in enumerate(entries, start=1):
+        candidate_id = source_record.get("candidate_id", f"entry{i}")
+        label = f"candidate-{candidate_id}"
+        print(f"########## [{i}/{len(entries)}] {label} ##########")
+        report = _validate_genome(genome, label, source_record, args, train_loader, test_loader)
+
+        candidate_out = out_dir / f"{candidate_id}.json"
+        candidate_out.write_text(json.dumps(report, indent=2))
+        print(f"Wrote {candidate_out}\n")
+
+        comparison.append(
+            {
+                "candidate_id": candidate_id,
+                "name": report["genome"]["name"],
+                "smoke_fitness": source_record.get("fitness_scalar"),
+                "full_training_mean_val_acc": report["summary"]["mean_val_acc"],
+                "full_training_stdev_val_acc": report["summary"]["stdev_val_acc"],
+                "num_diverged": report["summary"]["num_diverged"],
+                "report_file": str(candidate_out),
+            }
+        )
+
+    comparison.sort(key=lambda c: c["full_training_mean_val_acc"], reverse=True)
+    comparison_path = out_dir / "_comparison.json"
+    comparison_path.write_text(json.dumps(comparison, indent=2))
+
+    print("=== Batch comparison (sorted by full-training val_acc) ===")
+    for c in comparison:
+        print(
+            f"{c['candidate_id']:16s}  full_val_acc={c['full_training_mean_val_acc']:.4f} "
+            f"(stdev {c['full_training_stdev_val_acc']:.4f}, {c['num_diverged']} diverged)  "
+            f"smoke_fitness={c['smoke_fitness']}  name={c['name']!r}"
+        )
+    print(f"\nWrote {comparison_path}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -308,7 +494,16 @@ def main() -> None:
     source.add_argument(
         "--known", metavar="NAME", help=f"Validate a literature optimizer instead. Choices: {sorted(ALL_FACTORIES)}"
     )
+    source.add_argument(
+        "--batch",
+        metavar="PATH",
+        help="JSON array of candidate records (e.g. from --list --out-json) to validate ONE BY ONE, each with "
+        "its own --seeds, logging one report file per candidate_id plus a _comparison.json ranking them all",
+    )
     parser.add_argument("--top", type=int, default=15, help="How many candidates --list shows (default 15)")
+    parser.add_argument(
+        "--out-json", default=None, help="With --list, also write the shown candidates as JSON (for --batch later)"
+    )
 
     parser.add_argument("--epochs", type=int, default=100)
     parser.add_argument("--seeds", type=int, nargs="+", default=[0])
@@ -333,17 +528,24 @@ def main() -> None:
     parser.add_argument("--num-workers", type=int, default=2)
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--max-wall-time-s", type=float, default=None, help="Optional per-seed wall-clock cap")
-    parser.add_argument("--out", default=None, help="Where to write the JSON report (auto-named if omitted)")
+    parser.add_argument("--out", default=None, help="Single-genome mode: JSON report path (auto-named if omitted)")
+    parser.add_argument(
+        "--out-dir", default=None, help="--batch mode: directory for per-candidate reports (auto-named if omitted)"
+    )
     args = parser.parse_args()
 
     if args.list:
         if not args.run:
             raise SystemExit("--list requires --run")
-        _list_top(args.run, args.top)
+        _list_top(args.run, args.top, args.out_json)
+        return
+
+    if args.batch:
+        _run_batch(args)
         return
 
     if not (args.candidate_id or args.best or args.known):
-        raise SystemExit("Pick a genome: --candidate-id ID, --best, or --known NAME")
+        raise SystemExit("Pick a genome: --candidate-id ID, --best, --known NAME, or --batch PATH")
 
     source_record = None
     if args.known:
@@ -360,86 +562,15 @@ def main() -> None:
         genome, source_record = _load_best_genome(args.run)
         label = f"candidate-{source_record['candidate_id']}"
 
-    if args.lr is not None:
-        genome = genome.clone()
-        genome.hyperparams["lr"] = args.lr
-
-    effective_lr = genome.hyperparams.get("lr", 1e-3)
-    print(f"=== Validating {label} ===")
-    print(f"name: {genome.name}")
-    print(
-        f"wd_mode={genome.weight_decay_mode}  cautious={genome.cautious}  "
-        f"orthograd={genome.orthogonalize_grad}  lars={genome.lars_trust_ratio}"
-    )
-    print(f"direction: {json.dumps(genome.direction_expr.to_dict())}")
-    print(f"scale:     {json.dumps(genome.scale_expr.to_dict())}")
-    print(f"hyperparams: {genome.hyperparams}  (effective base lr = {effective_lr:.6g})")
-    if source_record is not None:
-        print(
-            f"source: gen={source_record['generation']}  smoke-test fitness={source_record['fitness_scalar']:.4f}  "
-            f"({len(source_record.get('per_seed_metrics', []))}-seed smoke average, if >1)"
-        )
-    print(
-        f"\nFull CIFAR-100 (50000 train / 10000 test), ResNet-{6 * args.resnet_n + 2}, "
-        f"{args.epochs} epochs, augment={args.augment}, lr_schedule={args.lr_schedule}, seeds={args.seeds}\n"
-    )
-
     train_loader, test_loader = _build_full_cifar100(
         args.data_dir, args.batch_size, args.augment, args.num_workers
     )
-
-    per_seed = []
-    for seed in args.seeds:
-        result = _train_one_seed(
-            genome=genome,
-            seed=seed,
-            epochs=args.epochs,
-            lr=effective_lr,
-            resnet_n=args.resnet_n,
-            base_channels=args.base_channels,
-            train_loader=train_loader,
-            test_loader=test_loader,
-            device=args.device,
-            lr_schedule=args.lr_schedule,
-            max_wall_time_s=args.max_wall_time_s,
-        )
-        per_seed.append(result)
-
-    summary = _summarize(per_seed)
-    print("\n=== Summary ===")
-    print(
-        f"val_acc: mean={summary['mean_val_acc']:.4f}  stdev={summary['stdev_val_acc']:.4f}  "
-        f"min={summary['min_val_acc']:.4f}  max={summary['max_val_acc']:.4f}  "
-        f"({summary['num_seeds'] - summary['num_diverged']}/{summary['num_seeds']} seeds finished)"
-    )
+    report = _validate_genome(genome, label, source_record, args, train_loader, test_loader)
 
     out_path = Path(args.out) if args.out else Path("experiments/validation") / f"{label}_{int(time.time())}.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    report = {
-        "label": label,
-        "genome": genome.to_dict(),
-        "source_record": {
-            k: v for k, v in (source_record or {}).items() if k != "genome"
-        }
-        if source_record
-        else None,
-        "config": {
-            "epochs": args.epochs,
-            "seeds": args.seeds,
-            "batch_size": args.batch_size,
-            "resnet_n": args.resnet_n,
-            "base_channels": args.base_channels,
-            "lr": effective_lr,
-            "lr_schedule": args.lr_schedule,
-            "augment": args.augment,
-            "device": args.device,
-        },
-        "per_seed": per_seed,
-        "curve": _epoch_curve(per_seed),
-        "summary": summary,
-    }
     out_path.write_text(json.dumps(report, indent=2))
-    print(f"\nWrote {out_path}")
+    print(f"Wrote {out_path}")
 
 
 if __name__ == "__main__":

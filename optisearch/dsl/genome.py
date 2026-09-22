@@ -9,7 +9,7 @@ import dataclasses
 import json
 from typing import Literal
 
-from optisearch.dsl.nodes import Node, iter_nodes
+from optisearch.dsl.nodes import Node, StateRef, iter_nodes
 
 WeightDecayMode = Literal["none", "coupled", "decoupled"]
 
@@ -92,17 +92,48 @@ class OptimizerGenome:
         objects between parent and child genomes)."""
         return OptimizerGenome.from_dict(self.to_dict())
 
+    def _live_state_names(self) -> set[str]:
+        """State buffer names actually reachable from `direction_expr`/
+        `scale_expr`, directly or transitively through another live buffer's
+        own update expression. Mirrors `dsl/validate.py::_reachable_from_
+        update`'s traversal (kept separate rather than imported, to avoid a
+        genome.py <-> validate.py import cycle: `validate.py` already
+        imports `OptimizerGenome` from here). A `state_defs` entry outside
+        this set is dead code: `dsl/compiler.py` computes and commits every
+        entry every step regardless of whether anything reads it back, so a
+        buffer nothing points to can never influence the compiled update."""
+        live: set[str] = set()
+
+        def walk(node: Node) -> None:
+            for n in iter_nodes(node):
+                if isinstance(n, StateRef) and n.name in self.state_defs and n.name not in live:
+                    live.add(n.name)
+                    walk(self.state_defs[n.name])
+
+        walk(self.direction_expr)
+        walk(self.scale_expr)
+        return live
+
     def structural_fingerprint(self) -> str:
         """Same architecture, hyperparameter VALUES ignored -- two genomes
         with identical trees and different `momentum` values are one
         architecture tuned two ways, not two different optimizers (`Const`/
         `BiasCorrect`/etc reference a hyperparameter by KEY, not value, so
-        the tree JSON itself is already value-independent). Used to keep the
-        elite pool (`selection.py::elites`) from being `elite_count` near-
-        copies of whatever architecture the population has converged on --
-        see that function's docstring."""
+        the tree JSON itself is already value-independent). Dead
+        `state_defs` entries (see `_live_state_names`) are dropped before
+        fingerprinting -- confirmed in a real 100-epoch validation run that
+        genomes differing ONLY in a dead buffer's presence compile to
+        BYTE-IDENTICAL optimizers, so counting them as different
+        architectures was letting `selection.py::elites()` waste elite slots
+        on disguised duplicates instead of a genuinely different
+        architecture. Used to keep the elite pool from being `elite_count`
+        near-copies of whatever architecture the population has converged
+        on -- see that function's docstring."""
         d = self.to_dict()
-        return json.dumps({k: d[k] for k in self._STRUCTURAL_FIELDS}, sort_keys=True)
+        live = self._live_state_names()
+        fields = {k: d[k] for k in self._STRUCTURAL_FIELDS}
+        fields["state_defs"] = {k: v for k, v in fields["state_defs"].items() if k in live}
+        return json.dumps(fields, sort_keys=True)
 
     def fingerprint(self) -> str:
         """Same architecture AND same effective hyperparameter values --
